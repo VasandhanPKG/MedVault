@@ -38,3 +38,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# Local JSON database (contains patient data; recreated from seed data when missing)
+backend/data/db.json
+
+# Local backups made before history rewrites
+.git-backup/
