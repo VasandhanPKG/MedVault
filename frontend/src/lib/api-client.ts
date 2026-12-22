@@ -34,6 +34,14 @@ export const setStoredUser = (user: any): void => {
   localStorage.setItem('medvault_user', JSON.stringify(user));
 };
 
+/** Thrown when the backend cannot be reached at all (server down, wrong URL, offline). */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
 export const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
   const token = getAuthToken();
   const headers: Record<string, string> = {
@@ -49,14 +57,21 @@ export const apiFetch = async (endpoint: string, options: RequestInit = {}) => {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new NetworkError(
+      `Cannot reach the MedVault server at ${API_BASE_URL}. Make sure the backend is running (cd backend && npm run dev).`
+    );
+  }
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({ error: 'API request failed' }));
-    throw new Error(errorData.error || `HTTP error ${response.status}`);
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.error || `Server responded with HTTP ${response.status} for ${endpoint}`);
   }
 
   return response.json();

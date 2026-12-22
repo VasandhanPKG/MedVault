@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api-client";
+import { api, NetworkError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
 export function EmergencyResponderPage() {
@@ -81,8 +81,8 @@ export function EmergencyResponderPage() {
         }
       })
       .catch((err: any) => {
-        // A TypeError from fetch means the server could not be reached at all.
-        const offline = err instanceof TypeError ? decodeOfflinePayload() : null;
+        // NetworkError means the server could not be reached at all.
+        const offline = err instanceof NetworkError ? decodeOfflinePayload() : null;
         if (offline) {
           setData(offline);
           setError(null);
