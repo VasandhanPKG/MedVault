@@ -1,9 +1,16 @@
 import { supabase } from './supabase';
 
-const API_BASE_URL =
+/** Every backend route lives under /api, so accept the server address with or without it. */
+export const normalizeApiBaseUrl = (url: string): string => {
+  const trimmed = url.trim().replace(/\/+$/, '');
+  return /\/api$/i.test(trimmed) ? trimmed : `${trimmed}/api`;
+};
+
+const API_BASE_URL = normalizeApiBaseUrl(
   import.meta.env.VITE_API_URL ||
-  import.meta.env.VITE_API_BASE_URL ||
-  'http://localhost:5000/api';
+    import.meta.env.VITE_API_BASE_URL ||
+    'http://localhost:5000/api'
+);
 
 export const getAuthToken = (): string | null => {
   return localStorage.getItem('medvault_token');
