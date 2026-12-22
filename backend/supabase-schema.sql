@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS public.emergency_access (
     conditions JSONB DEFAULT '[]'::jsonb,
     emergency_contact JSONB NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    type TEXT NOT NULL DEFAULT 'emergency',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
@@ -85,41 +86,6 @@ CREATE INDEX IF NOT EXISTS idx_vitals_date ON public.vitals(date ASC);
 CREATE INDEX IF NOT EXISTS idx_emergency_access_token ON public.emergency_access(token);
 CREATE INDEX IF NOT EXISTS idx_emergency_access_expires ON public.emergency_access(expires_at);
 
--- ==============================================================================
--- Enable Row Level Security (RLS) & Public Access Policies for API Server
--- ==============================================================================
-ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.medical_records ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.vitals ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.emergency_access ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.ai_chat ENABLE ROW LEVEL SECURITY;
-
--- Allow service role and authenticated queries full access
-CREATE POLICY "Allow all access to service role and authenticated users on users"
-    ON public.users FOR ALL
-    USING (true)
-    WITH CHECK (true);
-
-CREATE POLICY "Allow all access to service role and authenticated users on medical_records"
-    ON public.medical_records FOR ALL
-    USING (true)
-    WITH CHECK (true);
-
-CREATE POLICY "Allow all access to service role and authenticated users on vitals"
-    ON public.vitals FOR ALL
-    USING (true)
-    WITH CHECK (true);
-
-CREATE POLICY "Allow all access on emergency_access"
-    ON public.emergency_access FOR ALL
-    USING (true)
-    WITH CHECK (true);
-
-CREATE POLICY "Allow all access on ai_chat"
-    ON public.ai_chat FOR ALL
-    USING (true)
-    WITH CHECK (true);
-
 -- 6. Create Clinical Interviews Table (Department-Specific Adaptive AI Intake)
 CREATE TABLE IF NOT EXISTS public.clinical_interviews (
     id TEXT PRIMARY KEY,
@@ -142,12 +108,79 @@ CREATE TABLE IF NOT EXISTS public.clinical_interviews (
 CREATE INDEX IF NOT EXISTS idx_clinical_interviews_user_id ON public.clinical_interviews(user_id);
 CREATE INDEX IF NOT EXISTS idx_clinical_interviews_dept ON public.clinical_interviews(department_id);
 
-ALTER TABLE public.clinical_interviews ENABLE ROW LEVEL SECURITY;
+-- 7. Health Conditions Table (patient illness timeline; columns match backend/src/services/database.ts)
+CREATE TABLE IF NOT EXISTS public.health_conditions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'General',
+    start_date TEXT NOT NULL,
+    end_date TEXT,
+    is_ongoing BOOLEAN NOT NULL DEFAULT false,
+    status TEXT NOT NULL DEFAULT 'active',
+    severity TEXT NOT NULL DEFAULT 'mild',
+    symptoms JSONB DEFAULT '[]'::jsonb,
+    diagnosis TEXT,
+    treating_doctor TEXT,
+    hospital TEXT,
+    outcome TEXT,
+    linked_record_ids JSONB DEFAULT '[]'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
 
-CREATE POLICY "Allow all access on clinical_interviews"
-    ON public.clinical_interviews FOR ALL
-    USING (true)
-    WITH CHECK (true);
+CREATE INDEX IF NOT EXISTS idx_health_conditions_user_id ON public.health_conditions(user_id);
+
+-- 8. Vaccinations Table (columns match backend/src/services/database.ts)
+CREATE TABLE IF NOT EXISTS public.vaccinations (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    vaccine_name TEXT NOT NULL,
+    target_disease TEXT,
+    dose_number INTEGER NOT NULL DEFAULT 1,
+    total_doses INTEGER NOT NULL DEFAULT 1,
+    date_administered TEXT NOT NULL,
+    next_due_date TEXT,
+    manufacturer TEXT,
+    batch_number TEXT,
+    clinic TEXT,
+    status TEXT NOT NULL DEFAULT 'completed',
+    certificate_url TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_vaccinations_user_id ON public.vaccinations(user_id);
+
+-- ==============================================================================
+-- Access control: default deny for browser roles
+--
+-- The frontend uses Supabase only for sign-in. All data access goes through the
+-- MedVault backend with the secret key (service_role, which bypasses RLS).
+-- anon / authenticated get RLS with no policies and no privileges, so the
+-- publishable key in the frontend bundle cannot read or write any table.
+-- Existing projects: run supabase/migrations/20261222000000_lock_down_public_tables.sql
+-- ==============================================================================
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.medical_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vitals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.emergency_access ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_chat ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.clinical_interviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.health_conditions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.vaccinations ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated, PUBLIC;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role;
 
 -- ==============================================================================
 -- Seed Demo User for Initial Testing

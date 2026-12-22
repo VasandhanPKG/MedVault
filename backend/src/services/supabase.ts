@@ -9,8 +9,14 @@ if (typeof (globalThis as any).WebSocket === 'undefined') {
   (globalThis as any).WebSocket = ws;
 }
 
-const supabaseUrl = process.env.SUPABASE_URL || 'https://otuxyxbxhusmxvbzcpzb.supabase.co';
-const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || '';
+const supabaseUrl = process.env.SUPABASE_URL || '';
+// The backend must use the secret (service_role) key: tables are locked down to
+// browser roles (anon/authenticated), so the publishable key cannot read or write data.
+const supabaseKey = process.env.SUPABASE_SECRET_KEY || '';
+
+if (supabaseUrl && !supabaseKey && process.env.SUPABASE_PUBLISHABLE_KEY) {
+  console.error('❌ SUPABASE_SECRET_KEY is not set. The publishable key has no table access; backend database calls will use the local store only.');
+}
 
 let supabaseInstance: SupabaseClient | null = null;
 
