@@ -11,8 +11,16 @@ import emergencyRoutes from './routes/emergency.routes';
 import analyticsRoutes from './routes/analytics.routes';
 import conditionsRoutes from './routes/conditions.routes';
 import vaccinationsRoutes from './routes/vaccinations.routes';
+import { assertAuthConfig } from './config/auth.config';
 
 dotenv.config();
+
+try {
+  assertAuthConfig();
+} catch (error) {
+  console.error(`❌ Refusing to start: ${(error as Error).message}`);
+  process.exit(1);
+}
 
 const app = express();
 const PORT = process.env.PORT || 5000;

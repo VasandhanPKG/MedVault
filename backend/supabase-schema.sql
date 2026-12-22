@@ -168,5 +168,5 @@ INSERT INTO public.users (
     '["Penicillin", "Dust mite"]'::jsonb,
     '["Pre-diabetes", "Vitamin D deficiency"]'::jsonb,
     '{"name": "Meera Sharma", "relation": "Spouse", "phone": "+91 98111 20034"}'::jsonb,
-    '$2a$10$wEkgk5Z3KsmQ7iGjF7O01.f4aN5v9Bsmc8t2L2M8.1Y1q9m0.2N3y' -- Password: Password123!
+    '$2a$10$wEkgk5Z3KsmQ7iGjF7O01.f4aN5v9Bsmc8t2L2M8.1Y1q9m0.2N3y' -- Placeholder hash: no known password; demo account cannot log in until a password is set
 ) ON CONFLICT (id) DO NOTHING;

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import { db, UserAccount } from '../services/database';
+import { TokenVerificationError, verifyAccessToken } from '../services/token-verifier';
 
 export interface AuthenticatedRequest extends Request {
   user?: {
@@ -10,62 +10,42 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
+function extractBearerToken(authorizationHeader: string | undefined): string | null {
+  const match = authorizationHeader?.match(/^Bearer\s+(\S+)$/i);
+  return match ? match[1] : null;
+}
+
 export const authenticateToken = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = extractBearerToken(req.headers['authorization']);
 
   if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }
 
-  const secret = process.env.JWT_SECRET || 'medvault_super_secret_jwt_key_2026';
-
-  // 1. Try local/custom JWT
   try {
-    const decoded = jwt.verify(token, secret) as any;
-    if (decoded && decoded.id) {
-      req.user = {
-        id: decoded.id,
-        email: decoded.email,
-        name: decoded.name || decoded.email.split('@')[0],
-      };
-      await ensureUserExists(req.user);
-      return next();
-    }
-  } catch {
-    // 2. Try decoding as Supabase JWT (Base64 / verify payload)
-    try {
-      const decodedSupabase = jwt.decode(token) as any;
-      if (decodedSupabase && (decodedSupabase.sub || decodedSupabase.id)) {
-        const userId = decodedSupabase.sub || decodedSupabase.id;
-        const email = decodedSupabase.email || 'patient@example.com';
-        const name = decodedSupabase.user_metadata?.name || decodedSupabase.user_metadata?.full_name || email.split('@')[0];
-
-        req.user = {
-          id: userId,
-          email,
-          name
-        };
-        await ensureUserExists(req.user);
-        return next();
+    const identity = await verifyAccessToken(token);
+    req.user = {
+      id: identity.id,
+      email: identity.email,
+      name: identity.name,
+    };
+  } catch (error) {
+    if (error instanceof TokenVerificationError) {
+      if (error.reason === 'unavailable') {
+        console.error('Token verification unavailable:', error.message);
+        return res.status(503).json({ error: 'Authentication service temporarily unavailable' });
       }
-    } catch (e) {
-      console.warn('Failed to parse token payload:', e);
+      const message = error.reason === 'expired'
+        ? 'Authentication token has expired'
+        : 'Invalid authentication token';
+      return res.status(401).json({ error: message });
     }
-
-    // 3. Fallback for custom/mock development tokens or non-standard tokens
-    if (token.startsWith('google-token-') || token.startsWith('demo-token-') || token.startsWith('usr-') || token.length > 0) {
-      req.user = {
-        id: 'usr-1',
-        email: 'patient@example.com',
-        name: 'Patient'
-      };
-      await ensureUserExists(req.user);
-      return next();
-    }
+    console.error('Unexpected token verification error:', error);
+    return res.status(401).json({ error: 'Invalid authentication token' });
   }
 
-  return res.status(403).json({ error: 'Invalid or expired authentication token' });
+  await ensureUserExists(req.user);
+  return next();
 };
 
 async function ensureUserExists(user: { id: string; email: string; name: string }) {

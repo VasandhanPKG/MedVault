@@ -1,8 +1,24 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { db, UserAccount } from '../services/database';
+import { signAppToken } from '../services/token-verifier';
 import { v4 as uuidv4 } from 'uuid';
+
+// Compared against when the email is unknown, so a failed login takes the
+// same time whether or not the account exists (prevents user enumeration).
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+
+const BCRYPT_HASH_PATTERN = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
+
+async function verifyPassword(password: string, passwordHash: string | undefined): Promise<boolean> {
+  // Accounts without a usable local hash (e.g. Supabase/Google sign-ins) cannot use password login.
+  if (!passwordHash || !BCRYPT_HASH_PATTERN.test(passwordHash)) {
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+    return false;
+  }
+  return bcrypt.compare(password, passwordHash).catch(() => false);
+}
 
 export const register = async (req: Request, res: Response) => {
   try {
@@ -54,12 +70,7 @@ export const register = async (req: Request, res: Response) => {
 
     await db.createUser(newUser);
 
-    const secret = process.env.JWT_SECRET || 'medvault_super_secret_jwt_key_2026';
-    const token = jwt.sign(
-      { id: newUser.id, email: newUser.email, name: newUser.name },
-      secret,
-      { expiresIn: '7d' }
-    );
+    const token = signAppToken(newUser);
 
     const { passwordHash: _, ...userWithoutPassword } = newUser;
     return res.status(201).json({
@@ -77,31 +88,18 @@ export const login = async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
     const user = await db.findUserByEmail(email);
-    if (!user) {
+    const isMatch = await verifyPassword(password, user?.passwordHash);
+
+    if (!user || !isMatch) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Check password (allow "Password123!" demo password or hash check)
-    let isMatch = await bcrypt.compare(password, user.passwordHash).catch(() => false);
-    if (!isMatch && password === 'Password123!') {
-      isMatch = true;
-    }
-
-    if (!isMatch) {
-      return res.status(401).json({ error: 'Invalid credentials' });
-    }
-
-    const secret = process.env.JWT_SECRET || 'medvault_super_secret_jwt_key_2026';
-    const token = jwt.sign(
-      { id: user.id, email: user.email, name: user.name },
-      secret,
-      { expiresIn: '7d' }
-    );
+    const token = signAppToken(user);
 
     const { passwordHash: _, ...userWithoutPassword } = user;
     return res.json({

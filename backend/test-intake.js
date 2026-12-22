@@ -20,16 +20,21 @@ function request(options, body) {
 }
 
 async function test() {
-  console.log('--- 1. Login ---');
+  console.log('--- 1. Register throwaway test user ---');
+  const runId = Date.now().toString(36);
   const login = await request({
     hostname: 'localhost',
     port: 5000,
-    path: '/api/auth/login',
+    path: '/api/auth/register',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' }
-  }, { email: 'aarav.sharma@example.com', password: 'Password123!' });
+  }, {
+    name: 'Intake Test',
+    email: `intake-test-${runId}@example.com`,
+    password: require('crypto').randomBytes(18).toString('base64url')
+  });
 
-  console.log('Login Status:', login.status, 'User:', login.body.user ? login.body.user.name : null);
+  console.log('Register Status:', login.status, 'User:', login.body.user ? login.body.user.email : null);
   const token = login.body.token;
 
   console.log('\n--- 2. Get Supported Departments ---');
