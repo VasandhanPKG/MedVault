@@ -597,6 +597,30 @@ class DatabaseService {
     return this.localDb.users[userIndex];
   }
 
+  public async updatePasswordHash(id: string, passwordHash: string): Promise<boolean> {
+    let updated = false;
+    const userIndex = this.localDb.users.findIndex(u => u.id === id);
+    if (userIndex !== -1) {
+      this.localDb.users[userIndex].passwordHash = passwordHash;
+      this.saveLocalData(this.localDb);
+      updated = true;
+    }
+
+    if (supabase) {
+      try {
+        const { error } = await supabase.from('users').update({ password_hash: passwordHash }).eq('id', id);
+        if (error) {
+          console.error('Supabase updatePasswordHash error:', error);
+        } else {
+          updated = true;
+        }
+      } catch (err) {
+        console.error('Supabase updatePasswordHash exception:', err);
+      }
+    }
+    return updated;
+  }
+
   // --- Records ---
 
   public async getRecords(userId: string): Promise<MedicalRecord[]> {
@@ -951,7 +975,9 @@ class DatabaseService {
         console.warn('Supabase getVitals fallback:', err);
       }
     }
-    return this.localDb.vitals.filter(v => v.userId === userId);
+    return this.localDb.vitals
+      .filter(v => v.userId === userId)
+      .sort((a, b) => a.date.localeCompare(b.date));
   }
 
   public async addVital(vital: VitalRecord): Promise<VitalRecord> {

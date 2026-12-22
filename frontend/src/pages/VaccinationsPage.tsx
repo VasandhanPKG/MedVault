@@ -161,11 +161,15 @@ export function VaccinationsPage() {
 
   const completedCount = vaccinations.filter((v) => v.status === "completed").length;
   const dueCount = vaccinations.filter((v) => v.status === "due" || (v.nextDueDate && new Date(v.nextDueDate) < new Date())).length;
+  const upcoming = vaccinations
+    .filter((v) => v.nextDueDate)
+    .sort((a, b) => String(a.nextDueDate).localeCompare(String(b.nextDueDate)))[0];
+  const nextDueLabel = upcoming ? `${upcoming.vaccineName} · ${upcoming.nextDueDate}` : "None scheduled";
 
   return (
     <AppShell
       title="Immunization Passport"
-      description="Cryptographically verified vaccination records and upcoming booster radar for travel and healthcare."
+      description="Your vaccination records and upcoming booster due dates."
     >
       <div className="space-y-6">
         {/* Top Passport Banner Card */}
@@ -184,7 +188,7 @@ export function VaccinationsPage() {
                 Digital Vaccination Certificate
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground max-w-xl leading-relaxed">
-                All records are cryptographically verified and accepted for international travel health clearance, school admissions, and hospital procedures.
+                Self-reported immunization history. Print or save as PDF to share with clinics, schools or travel providers; keep the original certificates for official verification.
               </p>
             </div>
 
@@ -197,7 +201,7 @@ export function VaccinationsPage() {
                 }}
                 className="text-xs h-9"
               >
-                <Download className="size-3.5 mr-1.5" /> Download Travel PDF
+                <Download className="size-3.5 mr-1.5" /> Print / Save PDF
               </Button>
               <Button
                 size="sm"
@@ -217,15 +221,15 @@ export function VaccinationsPage() {
             </div>
             <div className="bg-surface/80 rounded-xl p-3 border border-border">
               <span className="text-[10px] uppercase font-bold text-emerald-400">Up to Date</span>
-              <p className="text-xl font-bold text-emerald-400 mt-0.5">{completedCount} Verified</p>
+              <p className="text-xl font-bold text-emerald-400 mt-0.5">{completedCount} Completed</p>
             </div>
             <div className="bg-surface/80 rounded-xl p-3 border border-border">
               <span className="text-[10px] uppercase font-bold text-amber-400">Boosters Due</span>
               <p className="text-xl font-bold text-amber-400 mt-0.5">{dueCount} Pending</p>
             </div>
             <div className="bg-surface/80 rounded-xl p-3 border border-border">
-              <span className="text-[10px] uppercase font-bold text-primary">Travel Clearance</span>
-              <p className="text-xl font-bold text-primary mt-0.5">Verified Active</p>
+              <span className="text-[10px] uppercase font-bold text-primary">Next Due</span>
+              <p className="text-xl font-bold text-primary mt-0.5">{nextDueLabel}</p>
             </div>
           </div>
         </div>

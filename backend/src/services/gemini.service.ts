@@ -27,7 +27,7 @@ export class GeminiMedicalService {
     const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
     if (apiKey) {
       this.genAI = new GoogleGenerativeAI(apiKey);
-      this.model = this.genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      this.model = this.genAI.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-2.5-flash' });
     }
   }
 
@@ -455,9 +455,14 @@ Return ONLY a JSON object matching this schema:
   ): Promise<{ answer: string; sources: string[] }> {
     if (this.model) {
       try {
-        const recordsSummary = (patientContext.records || []).slice(0, 10).map(r =>
-          `• ${r.name} (${r.category}, Date: ${r.date || 'Recent'}): ${r.summary || ''}`
-        ).join('\n');
+        const recordsSummary = (patientContext.records || []).slice(0, 10).map(r => {
+          const markers = (r.extractedMarkers || [])
+            .filter((m: any) => m?.name && !isNaN(parseFloat(String(m.value))))
+            .slice(0, 30)
+            .map((m: any) => `${m.name} ${m.value} ${m.unit || ''} [${m.status}${m.referenceRange ? `, ref ${m.referenceRange}` : ''}]`)
+            .join('; ');
+          return `• ${r.name} (${r.category}, Date: ${r.date || 'Recent'}): ${r.summary || ''}${markers ? `\n  Values: ${markers}` : ''}`;
+        }).join('\n');
 
         const vitalsSummary = (patientContext.vitals || []).slice(-5).map(v =>
           `• Date ${v.date}: Blood Pressure ${v.systolic}/${v.diastolic} mmHg, Heart Rate ${v.heartRate} bpm, Fasting Glucose ${v.bloodGlucose} mg/dL, Weight ${v.weightKg} kg`

@@ -1,26 +1,19 @@
 import { useState } from "react";
-import { Bell, KeyRound, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { KeyRound, Monitor, Moon, Palette, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api-client";
 
 const themes = [
   { id: "light", label: "Light", icon: Sun },
   { id: "dark", label: "Dark", icon: Moon },
   { id: "system", label: "System", icon: Monitor },
 ] as const;
-
-const notifications = [
-  { label: "Report processing complete", desc: "When AI finishes analysing an upload.", on: true },
-  { label: "New AI insight", desc: "When a meaningful change is detected in your trends.", on: true },
-  { label: "Emergency QR accessed", desc: "Immediate alert when your token is used.", on: true },
-  { label: "Health reminders", desc: "Alerts for medication schedules or upcoming follow-ups.", on: true },
-];
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -29,8 +22,12 @@ export function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [updating, setUpdating] = useState(false);
 
-  const handlePasswordUpdate = (e: React.FormEvent) => {
+  const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      toast.error("Enter your current password");
+      return;
+    }
     if (!newPassword || newPassword.length < 8) {
       toast.error("New password must be at least 8 characters");
       return;
@@ -40,17 +37,21 @@ export function SettingsPage() {
       return;
     }
     setUpdating(true);
-    setTimeout(() => {
-      setUpdating(false);
+    try {
+      await api.changePassword(currentPassword, newPassword);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       toast.success("Password updated successfully!");
-    }, 500);
+    } catch (err: any) {
+      toast.error(err.message || "Could not update password");
+    } finally {
+      setUpdating(false);
+    }
   };
 
   return (
-    <AppShell title="Settings" description="Control appearance, password, and notification preferences.">
+    <AppShell title="Settings" description="Control appearance and your account password.">
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="surface-card p-6">
           <div className="flex items-center gap-2">
@@ -93,6 +94,7 @@ export function SettingsPage() {
               <Input
                 id="cur"
                 type="password"
+                autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="••••••••"
@@ -103,6 +105,7 @@ export function SettingsPage() {
               <Input
                 id="new"
                 type="password"
+                autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="At least 8 characters"
@@ -113,6 +116,7 @@ export function SettingsPage() {
               <Input
                 id="conf"
                 type="password"
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Repeat new password"
@@ -124,26 +128,6 @@ export function SettingsPage() {
           </form>
         </div>
 
-        <div className="surface-card p-6 lg:col-span-2">
-          <div className="flex items-center gap-2">
-            <Bell className="size-[18px] text-primary" />
-            <h2 className="font-bold">Notification Preferences</h2>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Choose what alerts and summaries you receive from MedVault.
-          </p>
-          <ul className="mt-5 divide-y divide-border">
-            {notifications.map((n) => (
-              <li key={n.label} className="flex items-center justify-between gap-6 py-3.5">
-                <div>
-                  <p className="text-sm font-semibold">{n.label}</p>
-                  <p className="text-xs text-muted-foreground">{n.desc}</p>
-                </div>
-                <Switch defaultChecked={n.on} />
-              </li>
-            ))}
-          </ul>
-        </div>
       </div>
     </AppShell>
   );

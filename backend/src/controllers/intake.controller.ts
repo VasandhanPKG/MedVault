@@ -15,13 +15,6 @@ async function syncIntakeToMedicalRecord(session: ClinicalInterviewSession): Pro
     const recordId = session.recordId || `rec-intake-${session.id.replace('intake-', '')}`;
     const existing = await db.getRecordById(recordId, session.userId);
 
-    const structuredMarkers = Object.entries(session.summary.structuredFields || {}).map(([name, val]) => ({
-      name,
-      value: String(val),
-      unit: '',
-      status: 'normal'
-    }));
-
     const rawSummaryText = `
 === MEDVAULT PRE-CONSULTATION CLINICAL INTAKE ===
 Department: ${session.departmentName}
@@ -45,12 +38,13 @@ ${session.redFlags && session.redFlags.length > 0 ? `CRITICAL RED FLAGS:\n${sess
       name: `[AI Intake] ${session.departmentName} - ${session.summary.chiefComplaint}`,
       date: (session.createdAt || new Date().toISOString()).split('T')[0],
       type: 'DOC',
-      category: 'Discharge Summary',
+      category: 'Other',
       status: 'processed',
-      size: '145 KB',
+      size: `${Math.max(1, Math.round(Buffer.byteLength(rawSummaryText, 'utf8') / 1024))} KB`,
       summary: session.summary.clinicalNarrative,
       rawText: rawSummaryText,
-      extractedMarkers: structuredMarkers,
+      // Interview answers are not lab values; they stay in rawText and the intake session itself.
+      extractedMarkers: [],
       createdAt: session.createdAt || new Date().toISOString()
     };
 
@@ -94,7 +88,7 @@ export const getDepartments = async (_req: AuthenticatedRequest, res: Response) 
  * Start a new clinical pre-consultation interview session
  */
 export const startInterviewSession = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
+  const userId = req.user!.id;
   const { departmentId, language = 'en' } = req.body;
 
   const department = DEPARTMENT_REGISTRY[departmentId];
@@ -374,7 +368,7 @@ export const verifyInterviewSession = async (req: AuthenticatedRequest, res: Res
  * List all past intake interviews for the logged-in patient
  */
 export const getPatientInterviews = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
+  const userId = req.user!.id;
   const interviews = await db.getPatientInterviews(userId);
 
   return res.json({

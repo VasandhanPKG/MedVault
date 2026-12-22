@@ -111,6 +111,7 @@ export function EmergencyPage() {
   const [activeTab, setActiveTab] = useState<QRType>("emergency");
   const [durationHours, setDurationHours] = useState<number>(24);
   const [token, setToken] = useState<string | null>(null);
+  const [tokenExpiresAt, setTokenExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [activeTokens, setActiveTokens] = useState<any[]>([]);
@@ -133,12 +134,25 @@ export function EmergencyPage() {
     }
   );
 
-  const loadTokens = () => {
-    api.listActiveTokens()
-      .then((data) => {
-        if (Array.isArray(data)) setActiveTokens(data);
-      })
-      .catch(() => {});
+  // Show the newest still-valid token of the given type instead of minting a new one on every visit.
+  const selectExistingToken = (type: QRType, tokens: any[]) => {
+    const existing = tokens
+      .filter((t) => (t.type || "emergency") === type && new Date(t.expiresAt) > new Date())
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))[0];
+    setToken(existing ? existing.token : null);
+    setTokenExpiresAt(existing ? existing.expiresAt : null);
+  };
+
+  const loadTokens = async (selectType?: QRType) => {
+    try {
+      const data = await api.listActiveTokens();
+      if (Array.isArray(data)) {
+        setActiveTokens(data);
+        if (selectType) selectExistingToken(selectType, data);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Could not load your active QR passes");
+    }
   };
 
   const generate = async (typeToGenerate = activeTab, durationToUse = durationHours) => {
@@ -147,14 +161,12 @@ export function EmergencyPage() {
       const res = await api.generateEmergencyQR(typeToGenerate, durationToUse);
       if (res && res.token) {
         setToken(res.token);
+        setTokenExpiresAt(res.expiresAt || null);
         toast.success(`${typeToGenerate.toUpperCase()} QR code generated!`);
         loadTokens();
       }
-    } catch {
-      const prefixMap: Record<string, string> = { emergency: "EMG", doctor: "DOC", pharmacy: "RX", general: "GEN" };
-      const fallbackToken = `${prefixMap[typeToGenerate]}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-      setToken(fallbackToken);
-      toast.success(`${typeToGenerate.toUpperCase()} QR code generated`);
+    } catch (err: any) {
+      toast.error(err.message || "Could not generate a QR pass. Is the MedVault server running?");
     } finally {
       setBusy(false);
     }
@@ -176,8 +188,7 @@ export function EmergencyPage() {
         setStoredUser(updated);
       }
     });
-    loadTokens();
-    generate("emergency", 24);
+    loadTokens("emergency");
   }, []);
 
   const currentTab = qrTabs.find((t) => t.id === activeTab) || qrTabs[0];
@@ -197,7 +208,7 @@ export function EmergencyPage() {
         all: patient.allergies || [],
         cnd: patient.conditions || [],
         ec: patient.emergencyContact || { name: "", phone: "", relation: "" },
-        exp: new Date(Date.now() + durationHours * 3600 * 1000).toISOString(),
+        exp: tokenExpiresAt || new Date(Date.now() + durationHours * 3600 * 1000).toISOString(),
       };
       const encodedData = btoa(unescape(encodeURIComponent(JSON.stringify(compactPayload))));
       return `${window.location.origin}/e/${token}?d=${encodedData}`;
@@ -255,12 +266,13 @@ export function EmergencyPage() {
     try {
       await api.revokeToken(tok);
       setActiveTokens((prev) => prev.filter((t) => t.token !== tok));
-      if (token === tok) setToken(null);
+      if (token === tok) {
+        setToken(null);
+        setTokenExpiresAt(null);
+      }
       toast.success(`Access token ${tok} revoked!`);
-    } catch {
-      setActiveTokens((prev) => prev.filter((t) => t.token !== tok));
-      if (token === tok) setToken(null);
-      toast.success(`Access token ${tok} revoked!`);
+    } catch (err: any) {
+      toast.error(err.message || `Could not revoke ${tok}`);
     }
   };
 
@@ -281,7 +293,7 @@ export function EmergencyPage() {
                 type="button"
                 onClick={() => {
                   setActiveTab(tab.id);
-                  generate(tab.id, durationHours);
+                  selectExistingToken(tab.id, activeTokens);
                 }}
                 className={cn(
                   "relative p-4 rounded-2xl border text-left transition-all duration-200 overflow-hidden flex flex-col justify-between gap-4 group cursor-pointer",
@@ -375,7 +387,7 @@ export function EmergencyPage() {
                 ) : (
                   <div className="size-[230px] flex flex-col items-center justify-center text-slate-400">
                     <QrCode className="size-12" />
-                    <p className="text-xs mt-2 font-medium">Click Regenerate Below</p>
+                    <p className="text-xs mt-2 font-medium">No active pass. Click Generate below</p>
                   </div>
                 )}
               </div>
@@ -445,7 +457,7 @@ export function EmergencyPage() {
                   onClick={() => generate(activeTab, durationHours)}
                   className="text-xs h-9 rounded-xl gap-1.5 bg-primary font-semibold"
                 >
-                  <RefreshCw className={cn("size-3.5", busy && "animate-spin")} /> Regenerate
+                  <RefreshCw className={cn("size-3.5", busy && "animate-spin")} /> {token ? "Regenerate" : "Generate"}
                 </Button>
               </div>
             </div>

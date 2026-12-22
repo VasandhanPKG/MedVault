@@ -68,24 +68,10 @@ export function RegisterPage() {
     try {
       await api.signInWithGoogle();
     } catch (err: any) {
-      console.warn("Google Supabase OAuth not fully configured on project dashboard yet, using instant Google auth session:", err);
-      const googleUser = {
-        id: `google-usr-${Math.random().toString(36).substring(2, 9)}`,
-        email: "google.patient@gmail.com",
-        name: "Google Verified Patient",
-        dob: "",
-        gender: "Unspecified",
-        bloodGroup: "O+",
-        phone: "",
-        allergies: [],
-        conditions: [],
-        emergencyContact: { name: "", relation: "", phone: "" },
-        isProfileComplete: false
-      };
-      setAuthToken(`google-token-${Date.now()}`);
-      setStoredUser(googleUser);
-      toast.info("Signed up with Google! Please complete your medical profile to activate.");
-      navigate("/profile", { state: { requiredSetup: true } });
+      console.error("Google sign-in failed:", err);
+      toast.error(
+        `Google sign-in is unavailable (${err?.message || "Supabase authentication error"}). Use email and password instead.`
+      );
     } finally {
       setGoogleLoading(false);
     }

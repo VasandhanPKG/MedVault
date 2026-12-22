@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export const getConditions = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const conditions = await db.getConditions(userId);
     return res.json(conditions);
   } catch (error) {
@@ -16,7 +16,7 @@ export const getConditions = async (req: AuthenticatedRequest, res: Response) =>
 
 export const createCondition = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const {
       title,
       category,
@@ -70,7 +70,7 @@ export const createCondition = async (req: AuthenticatedRequest, res: Response) 
 
 export const updateCondition = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const { id } = req.params;
     const updates = req.body;
 
@@ -91,7 +91,7 @@ export const updateCondition = async (req: AuthenticatedRequest, res: Response) 
 
 export const deleteCondition = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const { id } = req.params;
 
     const success = await db.deleteCondition(id, userId);

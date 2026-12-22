@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api, getStoredUser } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { SimpleMarkdown } from "@/components/simple-markdown";
 
 type Msg = { role: "user" | "assistant"; text: string };
 
@@ -103,13 +104,13 @@ export function AssistantPage() {
               ) : null}
               <div
                 className={cn(
-                  "max-w-[85%] text-sm leading-relaxed whitespace-pre-line md:max-w-[70%]",
+                  "max-w-[85%] text-sm leading-relaxed md:max-w-[70%]",
                   m.role === "user"
-                    ? "rounded-2xl bg-primary px-4 py-3 text-primary-foreground"
-                    : "text-foreground",
+                    ? "whitespace-pre-line rounded-2xl bg-primary px-4 py-3 text-primary-foreground"
+                    : "space-y-1 text-foreground",
                 )}
               >
-                {m.text}
+                {m.role === "assistant" ? <SimpleMarkdown text={m.text} /> : m.text}
               </div>
               {m.role === "user" ? (
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">

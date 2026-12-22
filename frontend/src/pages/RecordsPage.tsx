@@ -21,7 +21,7 @@ import { UploadDropzone } from "@/components/upload-dropzone";
 import { DocumentViewerModal } from "@/components/document-viewer-modal";
 import { api } from "@/lib/api-client";
 
-const recordCategories = ["All", "Lab Report", "Imaging", "Prescription", "Vaccination", "Discharge Summary"];
+const recordCategories = ["All", "Lab Report", "Imaging", "Prescription", "Vaccination", "Discharge Summary", "Other"];
 
 export function RecordsPage() {
   const [records, setRecords] = useState<any[]>([]);

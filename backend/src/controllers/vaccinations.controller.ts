@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 export const getVaccinations = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const vaccinations = await db.getVaccinations(userId);
     return res.json(vaccinations);
   } catch (error) {
@@ -16,7 +16,7 @@ export const getVaccinations = async (req: AuthenticatedRequest, res: Response) 
 
 export const createVaccination = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const {
       vaccineName,
       targetDisease,
@@ -64,7 +64,7 @@ export const createVaccination = async (req: AuthenticatedRequest, res: Response
 
 export const deleteVaccination = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const { id } = req.params;
 
     const success = await db.deleteVaccination(id, userId);

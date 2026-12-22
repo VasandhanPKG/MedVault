@@ -115,7 +115,7 @@ export const login = async (req: Request, res: Response) => {
 
 export const getMe = async (req: any, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const user = await db.findUserById(userId);
     if (!user) {
       return res.status(404).json({ error: 'User profile not found' });
@@ -124,5 +124,43 @@ export const getMe = async (req: any, res: Response) => {
     return res.json(userWithoutPassword);
   } catch (error) {
     return res.status(500).json({ error: 'Failed to retrieve profile' });
+  }
+};
+
+const MIN_PASSWORD_LENGTH = 8;
+
+export const changePassword = async (req: any, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password are required.' });
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 128) {
+      return res.status(400).json({ error: `New password must be ${MIN_PASSWORD_LENGTH}-128 characters long.` });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ error: 'New password must be different from the current password.' });
+    }
+
+    const user = await db.findUserById(req.user!.id);
+    if (!user) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+    if (!user.passwordHash || !BCRYPT_HASH_PATTERN.test(user.passwordHash)) {
+      return res.status(400).json({ error: 'This account signs in through Supabase/Google and has no MedVault password to change.' });
+    }
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    const saved = await db.updatePasswordHash(user.id, newHash);
+    if (!saved) {
+      return res.status(500).json({ error: 'Could not save the new password.' });
+    }
+    return res.json({ message: 'Password updated successfully' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    return res.status(500).json({ error: 'Failed to change password' });
   }
 };

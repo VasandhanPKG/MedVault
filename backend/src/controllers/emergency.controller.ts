@@ -1,11 +1,20 @@
 import { Response } from 'express';
 import { db, EmergencyAccess } from '../services/database';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
-import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
+
+const MAX_TOKEN_HOURS = 8760; // one year
 
 export const generateEmergencyQR = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
-  const { type = 'emergency', durationHours = 24 } = req.body;
+  const userId = req.user!.id;
+  const type = String(req.body?.type || 'emergency');
+  if (!['emergency', 'doctor', 'pharmacy', 'general'].includes(type)) {
+    return res.status(400).json({ error: 'Unknown QR pass type.' });
+  }
+  const requestedHours = Number(req.body?.durationHours ?? 24);
+  if (!Number.isFinite(requestedHours) || requestedHours < 1 || requestedHours > MAX_TOKEN_HOURS) {
+    return res.status(400).json({ error: `Duration must be between 1 and ${MAX_TOKEN_HOURS} hours.` });
+  }
   let user = await db.findUserById(userId);
 
   if (!user) {
@@ -43,13 +52,9 @@ export const generateEmergencyQR = async (req: AuthenticatedRequest, res: Respon
   };
 
   const prefix = prefixMap[type] || 'EMG';
-  const token = `${prefix}-${uuidv4().substring(0, 8).toUpperCase()}`;
-  
-  // Calculate expiration
-  const hours = Number(durationHours) || 24;
-  const expiresAt = hours > 0 
-    ? new Date(Date.now() + hours * 60 * 60 * 1000).toISOString()
-    : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+  // 96 bits of randomness: not guessable by enumerating the public verify endpoint
+  const token = `${prefix}-${crypto.randomBytes(12).toString('base64url')}`;
+  const expiresAt = new Date(Date.now() + requestedHours * 60 * 60 * 1000).toISOString();
 
   const access: EmergencyAccess = {
     token,
@@ -77,9 +82,11 @@ export const generateEmergencyQR = async (req: AuthenticatedRequest, res: Respon
 
 export const listUserTokens = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
-    const tokens = await db.getUserEmergencyTokens(userId);
-    return res.json(tokens || []);
+    const now = new Date();
+    const tokens = (await db.getUserEmergencyTokens(req.user!.id) || [])
+      .filter(t => new Date(t.expiresAt) > now)
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    return res.json(tokens);
   } catch (error) {
     console.error('listUserTokens error:', error);
     return res.status(500).json({ error: 'Failed to list active tokens' });
@@ -88,9 +95,8 @@ export const listUserTokens = async (req: AuthenticatedRequest, res: Response) =
 
 export const revokeEmergencyToken = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
     const { token } = req.params;
-    await db.revokeEmergencyToken(token as string, userId);
+    await db.revokeEmergencyToken(token as string, req.user!.id);
     return res.json({ message: 'Access token revoked successfully' });
   } catch (error) {
     console.error('revokeEmergencyToken error:', error);

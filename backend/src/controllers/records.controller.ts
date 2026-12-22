@@ -6,13 +6,13 @@ import { uploadFileToStorage } from '../services/supabase';
 import { v4 as uuidv4 } from 'uuid';
 
 export const getRecords = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
+  const userId = req.user!.id;
   const records = await db.getRecords(userId);
   return res.json(records);
 };
 
 export const getRecordById = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
+  const userId = req.user!.id;
   const { id } = req.params;
   const record = await db.getRecordById(id, userId);
   if (!record) {
@@ -23,7 +23,7 @@ export const getRecordById = async (req: AuthenticatedRequest, res: Response) =>
 
 export const createRecord = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const userId = req.user?.id || 'usr-1';
+    const userId = req.user!.id;
     const { name, category, date, summary, type } = req.body;
     const file = req.file;
 
@@ -108,7 +108,7 @@ export const createRecord = async (req: AuthenticatedRequest, res: Response) => 
 };
 
 export const deleteRecord = async (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user?.id || 'usr-1';
+  const userId = req.user!.id;
   const { id } = req.params;
   const success = await db.deleteRecord(id, userId);
   if (!success) {

@@ -157,6 +157,24 @@ export const api = {
     if (!supabase) {
       throw new Error('Supabase client is not configured for OAuth');
     }
+    // signInWithOAuth only builds a redirect URL, so confirm first that the Supabase
+    // project is reachable and has the Google provider enabled.
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    let settings: any;
+    try {
+      const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+        headers: { apikey: supabaseKey },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      settings = await response.json();
+    } catch {
+      throw new Error('Supabase authentication server is unreachable');
+    }
+    if (!settings?.external?.google) {
+      throw new Error('Google sign-in is not enabled in the Supabase project');
+    }
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -168,6 +186,8 @@ export const api = {
   },
 
   getProfile: () => apiFetch('/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiFetch('/auth/password', { method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }) }),
   updateProfile: async (data: any) => {
     try {
       return await apiFetch('/patient/profile', { method: 'PUT', body: JSON.stringify(data) });
@@ -178,7 +198,7 @@ export const api = {
 
   getRecords: () => apiFetch('/records'),
   getRecordById: (id: string) => apiFetch(`/records/${id}`),
-  uploadRecord: (formData: FormData) => apiFetch('/records/upload', { method: 'POST', body: formData }),
+  uploadRecord: (formData: FormData) => apiFetch('/records', { method: 'POST', body: formData }),
   deleteRecord: (id: string) => apiFetch(`/records/${id}`, { method: 'DELETE' }),
 
   getConditions: () => apiFetch('/conditions'),
@@ -192,12 +212,10 @@ export const api = {
   createVaccination: (data: any) => apiFetch('/vaccinations', { method: 'POST', body: JSON.stringify(data) }),
   deleteVaccination: (id: string) => apiFetch(`/vaccinations/${id}`, { method: 'DELETE' }),
 
-  getVitals: () => apiFetch('/vitals'),
-  addVital: (data: any) => apiFetch('/vitals', { method: 'POST', body: JSON.stringify(data) }),
+  getVitals: () => apiFetch('/analytics/vitals'),
+  addVital: (data: any) => apiFetch('/analytics/vitals', { method: 'POST', body: JSON.stringify(data) }),
 
-  getRiskAssessment: () => apiFetch('/risk/assessment'),
-  getRiskAnalysis: () => apiFetch('/risk/assessment'),
-  recalculateRisk: () => apiFetch('/risk/calculate', { method: 'POST' }),
+  getRiskAnalysis: () => apiFetch('/ai/risk-analysis'),
 
   generateEmergencyQR: (type = 'emergency', durationHours = 24) =>
     apiFetch('/emergency/generate', { method: 'POST', body: JSON.stringify({ type, durationHours }) }),
@@ -205,16 +223,12 @@ export const api = {
   listActiveTokens: () => apiFetch('/emergency/tokens'),
   revokeToken: (token: string) => apiFetch(`/emergency/revoke/${token}`, { method: 'DELETE' }),
 
-  sendChatMessage: (data: { message: string; conversationId?: string; language?: string; mode?: string }) =>
-    apiFetch('/chat/message', { method: 'POST', body: JSON.stringify(data) }),
   askAssistant: (dataOrMessage: any) => {
     const payload = typeof dataOrMessage === 'string'
       ? { question: dataOrMessage, message: dataOrMessage }
       : { question: dataOrMessage.question || dataOrMessage.message, message: dataOrMessage.message || dataOrMessage.question, ...dataOrMessage };
     return apiFetch('/ai/assistant', { method: 'POST', body: JSON.stringify(payload) });
   },
-  getChatHistory: () => apiFetch('/chat/history'),
-  clearChatHistory: () => apiFetch('/chat/history', { method: 'DELETE' }),
 
   // Department-Specific Adaptive AI Intake
   getIntakeDepartments: () => apiFetch('/ai/intake/departments'),

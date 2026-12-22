@@ -133,10 +133,56 @@ export class OcrService {
     }
   }
 
+  /**
+   * pdf-parse's default renderer concatenates table cells without spaces
+   * ("Haemoglobin 1513 - 17g/dL"), which makes values ambiguous. This renderer
+   * rebuilds each line from positioned text items and inserts a space wherever
+   * there is a visible horizontal gap between items.
+   */
+  private static async renderPageWithLayout(pageData: any): Promise<string> {
+    const content = await pageData.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+    const items = (content.items || [])
+      .filter((item: any) => typeof item.str === 'string' && item.str.length > 0)
+      .map((item: any) => {
+        const [scaleX, skewY, skewX, scaleY, x, y] = item.transform;
+        const fontSize = Math.max(Math.hypot(skewX, scaleY), Math.hypot(scaleX, skewY), 1);
+        return { str: item.str as string, x, y, width: item.width || 0, fontSize };
+      });
+
+    // Group items into lines by baseline (tolerance relative to font size)
+    const lines: Array<{ y: number; items: typeof items }> = [];
+    for (const item of items.sort((a: any, b: any) => b.y - a.y)) {
+      const line = lines.find(l => Math.abs(l.y - item.y) <= item.fontSize * 0.4);
+      if (line) line.items.push(item);
+      else lines.push({ y: item.y, items: [item] });
+    }
+
+    return lines
+      .sort((a, b) => b.y - a.y)
+      .map(line => {
+        const sorted = line.items.sort((a: any, b: any) => a.x - b.x);
+        let text = '';
+        let previousEnd: number | null = null;
+        for (const item of sorted) {
+          if (previousEnd !== null) {
+            const gap = item.x - previousEnd;
+            if (gap > item.fontSize * 0.15 && !text.endsWith(' ') && !item.str.startsWith(' ')) {
+              text += ' ';
+            }
+          }
+          text += item.str;
+          previousEnd = item.x + item.width;
+        }
+        return text.replace(/\s+/g, ' ').trim();
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+
   private async extractFromPdfBuffer(buffer: Buffer, filename: string): Promise<string> {
     console.log(`📄 [OCR] Parsing PDF document text: ${path.basename(filename)}`);
     try {
-      const data = await pdfParser(buffer);
+      const data = await pdfParser(buffer, { pagerender: OcrService.renderPageWithLayout });
       return data.text || '';
     } catch (e) {
       console.error('PDF text extraction error:', e);
@@ -430,15 +476,114 @@ ${preExtractedText.substring(0, 3500)}`;
   /**
    * Comprehensive regex & NER biomarker parser (STRICT: extracts ONLY real values present in text)
    */
+  /** Canonical key so that synonyms (Haemoglobin / Hemoglobin, TLC / WBC) are not listed twice. */
+  private markerKey(name: string): string {
+    const key = name
+      .toLowerCase()
+      .replace(/haem/g, 'hem')
+      .replace(/leucocyte/g, 'leukocyte')
+      .replace(/[^a-z0-9]/g, '');
+    const synonyms: Record<string, string> = {
+      totalleukocytecount: 'wbc',
+      totalwbccount: 'wbc',
+      wbccount: 'wbc',
+      tlc: 'wbc',
+      platelets: 'plateletcount',
+      hb: 'hemoglobin',
+      fastingbloodglucose: 'fastingglucose',
+      fastingbloodsugar: 'fastingglucose',
+      fastingplasmaglucose: 'fastingglucose',
+      serumcreatinine: 'creatinine',
+    };
+    return synonyms[key] || key;
+  }
+
+  private static readonly NON_MARKER_LABEL = /\b(age|gender|sex|phone|mobile|date|report|page|id|ref(?:erred)?|patient|name|sample|collection|reg(?:istration)?|bill|invoice|amount|total amount|dr|doctor)\b/i;
+
+  /**
+   * Parse rows of a lab results table, e.g.
+   *   "Haemoglobin 15 13 - 17 g/dL"   or   "Haemoglobin : 15 g/dL (13 - 17)"
+   * The status is judged against the reference range printed on the report.
+   */
+  public extractTableRows(text: string): ExtractedMarker[] {
+    const rows: ExtractedMarker[] = [];
+    const normalized = text
+      .replace(/([a-z])-[ \t]+([a-z])/g, '$1$2') // "Mil- lion" -> "Million" (same line, lowercase word break only)
+      .replace(/\u2013|\u2014/g, '-');
+    const number = '(\\d{1,3}(?:,\\d{2,3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)';
+    const label = "([A-Za-z][A-Za-z0-9 ()/%.,'+-]{1,60}?)";
+    const unit = '([A-Za-z%/µμ\\^0-9.\\- ]{0,25}?)';
+    const patterns = [
+      // name value [flag] low - high [unit]
+      new RegExp(`^\\s*${label}\\s*[:=]?\\s+${number}\\s*(?:[HL*]\\s+)?${number}\\s*-\\s*${number}\\s*${unit}\\s*$`),
+      // name value unit [(]low - high[)]
+      new RegExp(`^\\s*${label}\\s*[:=]?\\s+${number}\\s*(?:[HL*]\\s+)?${unit}\\s*\\(?\\s*${number}\\s*-\\s*${number}\\s*\\)?\\s*$`),
+    ];
+    const toNumber = (value: string) => parseFloat(value.replace(/,/g, ''));
+
+    for (const rawLine of normalized.split(/\r?\n/)) {
+      const line = rawLine.replace(/\s+/g, ' ').trim();
+      if (line.length < 5 || line.length > 120) continue;
+
+      let name: string | undefined;
+      let value: number | undefined;
+      let low: number | undefined;
+      let high: number | undefined;
+      let unitText = '';
+
+      const tableMatch = line.match(patterns[0]);
+      const unitFirstMatch = tableMatch ? null : line.match(patterns[1]);
+      if (tableMatch) {
+        [, name] = tableMatch;
+        value = toNumber(tableMatch[2]);
+        low = toNumber(tableMatch[3]);
+        high = toNumber(tableMatch[4]);
+        unitText = tableMatch[5] || '';
+      } else if (unitFirstMatch) {
+        [, name] = unitFirstMatch;
+        value = toNumber(unitFirstMatch[2]);
+        unitText = unitFirstMatch[3] || '';
+        low = toNumber(unitFirstMatch[4]);
+        high = toNumber(unitFirstMatch[5]);
+      } else {
+        continue;
+      }
+
+      name = name.replace(/[\s:.-]+$/, '').trim();
+      if (!name || !/[A-Za-z]{2,}/.test(name) || OcrService.NON_MARKER_LABEL.test(name)) continue;
+      if ([value, low, high].some(v => v === undefined || Number.isNaN(v))) continue;
+      if (low! > high!) continue;
+
+      const status: ExtractedMarker['status'] = value! < low! ? 'low' : value! > high! ? 'high' : 'normal';
+      const cleanUnit = unitText.trim().replace(/\s+/g, ' ');
+      rows.push({
+        name,
+        value: `${value}`,
+        unit: cleanUnit,
+        status,
+        referenceRange: `${low} - ${high}${cleanUnit ? ` ${cleanUnit}` : ''}`,
+      });
+    }
+    return rows;
+  }
+
   public extractBiomarkers(text: string): ExtractedMarker[] {
     const markers: ExtractedMarker[] = [];
+    const seen = new Set<string>();
 
-    // Helper to avoid duplicate markers
+    // Helper to avoid duplicate markers (including synonyms)
     const addMarker = (m: ExtractedMarker) => {
-      if (!markers.some(existing => existing.name.toLowerCase() === m.name.toLowerCase())) {
+      const key = this.markerKey(m.name);
+      if (!seen.has(key)) {
+        seen.add(key);
         markers.push(m);
       }
     };
+
+    // 0. Generic lab table rows with the report's own reference ranges (most reliable)
+    for (const row of this.extractTableRows(text)) {
+      addMarker(row);
+    }
 
     // 1. HbA1c (Glycated Hemoglobin)
     const hba1cMatch = text.match(/(?:hba1c|glycated\s*hemoglobin|glycosylated\s*hb|a1c)[^\d\n:]*?[:\s-]*(\d+\.?\d*)\s*(%)/i);
@@ -631,16 +776,23 @@ ${preExtractedText.substring(0, 3500)}`;
     }
 
     // 13. Platelet Count
-    const pltMatch = text.match(/(?:platelet\s*count|platelets)[^\d\n:]*?[:\s-]*(\d{2,4}(?:\.\d+)?)\s*(k\/µl|k\/ul|lakhs?\/cumm|\/cumm)?/i);
+    const pltMatch = text.match(/(?:platelet\s*count|platelets)[^\d\n:]*?[:\s-]*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k\/µl|k\/ul|lakhs?\/cumm|lakhs?|\/cumm|\/µl|\/ul)?/i);
     if (pltMatch && pltMatch[1]) {
-      const val = parseFloat(pltMatch[1]);
-      addMarker({
-        name: 'Platelet Count',
-        value: `${val}`,
-        unit: 'K/µL',
-        status: val < 150 ? 'low' : (val > 450 ? 'high' : 'normal'),
-        referenceRange: '150 - 450 K/µL'
-      });
+      let val = parseFloat(pltMatch[1].replace(/,/g, ''));
+      const unitText = (pltMatch[2] || '').toLowerCase();
+      // Normalise to thousands per µL (K/µL)
+      if (unitText.startsWith('lakh')) val = val * 100;
+      else if (val >= 1000) val = val / 1000; // value reported per cumm / per µL
+      val = Math.round(val * 10) / 10;
+      if (val > 1 && val < 2000) {
+        addMarker({
+          name: 'Platelet Count',
+          value: `${val}`,
+          unit: 'K/µL',
+          status: val < 150 ? 'low' : (val > 450 ? 'high' : 'normal'),
+          referenceRange: '150 - 450 K/µL'
+        });
+      }
     }
 
     // 14. White Blood Cells (WBC)

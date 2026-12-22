@@ -6,7 +6,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "./components/theme-provider";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { supabase } from "./lib/supabase";
-import { setAuthToken, setStoredUser, isProfileComplete, getStoredUser } from "./lib/api-client";
+import { api, getStoredUser, isProfileComplete, removeAuthToken, setAuthToken, setStoredUser } from "./lib/api-client";
 
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -50,39 +50,6 @@ function AuthSessionListener() {
         if (accessToken) {
           setAuthToken(accessToken);
 
-          let user: any = null;
-          // Decode JWT payload to extract user info immediately
-          try {
-            const base64Url = accessToken.split(".")[1];
-            if (base64Url) {
-              const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
-              const jsonPayload = decodeURIComponent(
-                atob(base64)
-                  .split("")
-                  .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-                  .join("")
-              );
-              const payload = JSON.parse(jsonPayload);
-              user = {
-                id: payload.sub || payload.id,
-                email: payload.email,
-                name:
-                  payload.user_metadata?.full_name ||
-                  payload.user_metadata?.name ||
-                  payload.email?.split("@")[0] ||
-                  "Google Patient",
-                dob: payload.user_metadata?.dob || "",
-                gender: payload.user_metadata?.gender || "Unspecified",
-                bloodGroup: payload.user_metadata?.blood_group || "O+",
-                phone: payload.user_metadata?.phone || "",
-                isProfileComplete: false
-              };
-              setStoredUser(user);
-            }
-          } catch (e) {
-            console.warn("JWT payload decoding fallback:", e);
-          }
-
           // Sync session to Supabase client if configured
           if (supabase && refreshToken) {
             supabase.auth
@@ -95,11 +62,21 @@ function AuthSessionListener() {
 
           // Clean URL hash so access tokens are not exposed in browser address bar
           window.history.replaceState(null, "", window.location.pathname || "/dashboard");
-          if (isProfileComplete(user)) {
-            navigate("/dashboard");
-          } else {
-            navigate("/profile", { state: { requiredSetup: true } });
-          }
+
+          // The backend verifies the token and returns the real profile
+          api
+            .getProfile()
+            .then((profile: any) => {
+              setStoredUser(profile);
+              navigate(isProfileComplete(profile) ? "/dashboard" : "/profile", {
+                state: isProfileComplete(profile) ? undefined : { requiredSetup: true },
+              });
+            })
+            .catch((err: unknown) => {
+              console.error("Could not load profile after sign-in:", err);
+              removeAuthToken();
+              navigate("/login");
+            });
           return;
         }
       } catch (err) {
@@ -122,7 +99,7 @@ function AuthSessionListener() {
             session.user.user_metadata?.name ||
             session.user.email?.split("@")[0] ||
             "Patient",
-          ...currentUser
+          ...(currentUser?.id === session.user.id ? currentUser : {})
         };
         setStoredUser(user);
       }
@@ -143,7 +120,7 @@ function AuthSessionListener() {
             session.user.user_metadata?.name ||
             session.user.email?.split("@")[0] ||
             "Patient",
-          ...currentUser
+          ...(currentUser?.id === session.user.id ? currentUser : {})
         };
         setStoredUser(user);
         if (

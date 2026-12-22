@@ -39,18 +39,19 @@ export function EmergencyResponderPage() {
       return;
     }
 
-    // 1. Try extracting embedded encoded data parameter from URL (works 100% offline or across separate networks)
-    const searchParams = new URLSearchParams(window.location.search);
-    const dParam = searchParams.get("d");
-    let hasOfflineData = false;
-
-    if (dParam) {
+    // Embedded payload (?d=) is only a fallback for responders without connectivity.
+    // When the server answers, its verdict wins: revoked or expired passes show nothing.
+    const decodeOfflinePayload = () => {
+      const dParam = new URLSearchParams(window.location.search).get("d");
+      if (!dParam) return null;
       try {
-        const decodedJson = decodeURIComponent(escape(atob(dParam)));
-        const parsed = JSON.parse(decodedJson);
-        const offlinePayload = {
-          status: `ACTIVE_${(parsed.typ || "emergency").toUpperCase()}_ACCESS`,
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(dParam))));
+        if (!parsed.exp || new Date(parsed.exp) <= new Date()) return null;
+        if (parsed.tok && parsed.tok !== token) return null;
+        return {
+          status: `OFFLINE_${(parsed.typ || "emergency").toUpperCase()}_ACCESS`,
           type: parsed.typ || "emergency",
+          offline: true,
           patient: {
             name: parsed.name || "Patient",
             dob: parsed.dob || "Not specified",
@@ -62,28 +63,30 @@ export function EmergencyResponderPage() {
             height: "Not set",
             weight: "Not set",
           },
-          validUntil: parsed.exp || new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+          validUntil: parsed.exp,
         };
-        setData(offlinePayload);
-        hasOfflineData = true;
       } catch (e) {
         console.warn("Could not decode embedded emergency QR payload:", e);
+        return null;
       }
-    }
+    };
 
-    // 2. Fetch live data from backend to get live vitals, conditions, and records
     api.verifyEmergencyToken(token)
       .then((res) => {
         if (res && res.patient) {
           setData(res);
           setError(null);
-        } else if (!hasOfflineData) {
+        } else {
           setError("Emergency access token is invalid or expired.");
         }
       })
       .catch((err: any) => {
-        console.warn("Live token verification note:", err);
-        if (!hasOfflineData) {
+        // A TypeError from fetch means the server could not be reached at all.
+        const offline = err instanceof TypeError ? decodeOfflinePayload() : null;
+        if (offline) {
+          setData(offline);
+          setError(null);
+        } else {
           setError(err.message || "Emergency access token is invalid, expired, or has been revoked.");
         }
       })
@@ -178,13 +181,21 @@ export function EmergencyResponderPage() {
               <Printer className="size-3.5 mr-1" /> Print Report
             </Button>
             <Badge className="bg-white text-slate-900 font-extrabold text-[10px]">
-              VERIFIED
+              {data.offline ? "OFFLINE COPY" : "VERIFIED"}
             </Badge>
           </div>
         </div>
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-6 sm:py-8 space-y-6">
+        {data.offline && (
+          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200 print:text-black">
+            <strong>Offline copy.</strong> The MedVault server could not be reached, so this shows the basic details
+            embedded in the QR code when it was created. Revocation cannot be checked offline; confirm details with the
+            patient or their emergency contact.
+          </div>
+        )}
+
         {/* Patient Profile Card */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden print:bg-white print:border-black">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">

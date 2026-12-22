@@ -85,14 +85,16 @@ export function AnalyticsPage() {
   const [dossierOpen, setDossierOpen] = useState(false);
   const [timeframe, setTimeframe] = useState<"3m" | "6m" | "1y" | "all">("all");
 
-  const [newVital, setNewVital] = useState({
+  const emptyVital = {
     date: new Date().toISOString().split("T")[0],
-    systolic: 120,
-    diastolic: 80,
-    heartRate: 72,
-    bloodGlucose: 96,
-    weightKg: 76,
-  });
+    systolic: "",
+    diastolic: "",
+    heartRate: "",
+    bloodGlucose: "",
+    weightKg: "",
+  };
+  const [newVital, setNewVital] = useState(emptyVital);
+  const [saving, setSaving] = useState(false);
 
   const loadData = () => {
     setLoading(true);
@@ -114,9 +116,9 @@ export function AnalyticsPage() {
 
   const handleAddVital = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
-      const added = await api.addVital({
-        id: `vit-${Date.now()}`,
+      const response = await api.addVital({
         date: newVital.date,
         systolic: Number(newVital.systolic),
         diastolic: Number(newVital.diastolic),
@@ -124,11 +126,15 @@ export function AnalyticsPage() {
         bloodGlucose: Number(newVital.bloodGlucose),
         weightKg: Number(newVital.weightKg),
       });
-      setVitals((prev) => [...prev, added]);
+      const added = response.vital ?? response;
+      setVitals((prev) => [...prev, added].sort((a, b) => String(a.date).localeCompare(String(b.date))));
       toast.success("Vital parameters recorded successfully!");
+      setNewVital(emptyVital);
       setOpen(false);
-    } catch {
-      toast.error("Failed to save vital entry");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save vital entry");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -148,6 +154,23 @@ export function AnalyticsPage() {
   }, [vitals, timeframe]);
 
   const latestVital = vitals.length > 0 ? vitals[vitals.length - 1] : null;
+  const firstVital = vitals.length > 1 ? vitals[0] : null;
+  const noData = "No readings yet";
+
+  const glucoseStatus = (value: number) =>
+    value >= 126 ? "Diabetes range (≥ 126)" : value >= 100 ? "Prediabetes range (100–125)" : value < 70 ? "Low (< 70)" : "Normal (70–99)";
+  const pressureStatus = (systolic: number, diastolic: number) =>
+    systolic >= 140 || diastolic >= 90
+      ? "Stage 2 hypertension"
+      : systolic >= 130 || diastolic >= 80
+        ? "Stage 1 hypertension"
+        : systolic >= 120 ? "Elevated" : "Normal (< 120/80)";
+  const heartRateStatus = (value: number) =>
+    value > 100 ? "Above 100 bpm" : value < 50 ? "Below 50 bpm" : "Typical resting range";
+  const weightChange = latestVital && firstVital
+    ? Math.round((Number(latestVital.weightKg) - Number(firstVital.weightKg)) * 10) / 10
+    : null;
+  const autoDomain = ["dataMin - 10", "dataMax + 10"] as [string, string];
 
   return (
     <AppShell
@@ -184,15 +207,24 @@ export function AnalyticsPage() {
           </div>
         </div>
 
+        {!loading && vitals.length === 0 && (
+          <div className="surface-card flex flex-col items-center gap-3 p-6 text-center sm:flex-row sm:text-left">
+            <HeartPulse className="size-6 shrink-0 text-primary" />
+            <p className="flex-1 text-sm text-muted-foreground">
+              No vitals logged yet. Charts fill in as you add readings — use <span className="font-semibold">Log New Vitals</span> to record blood pressure, glucose, heart rate and weight.
+            </p>
+          </div>
+        )}
+
         {/* Multi-Chart Grid */}
         <div className="grid gap-6 md:grid-cols-2">
           {/* 1. Fasting Blood Glucose Trend */}
           <ChartCard
             title="Fasting Blood Glucose"
             unit="Capillary / Serum blood glucose (mg/dL)"
-            latest={latestVital ? `${latestVital.bloodGlucose} mg/dL` : "95 mg/dL"}
-            delta={latestVital && latestVital.bloodGlucose < 100 ? "Normal (< 100)" : "Borderline"}
-            positive={latestVital ? latestVital.bloodGlucose < 100 : true}
+            latest={latestVital ? `${latestVital.bloodGlucose} mg/dL` : "—"}
+            delta={latestVital ? glucoseStatus(Number(latestVital.bloodGlucose)) : noData}
+            positive={latestVital ? latestVital.bloodGlucose >= 70 && latestVital.bloodGlucose < 100 : true}
             target="70 – 99 mg/dL"
           >
             <AreaChart data={filteredVitals}>
@@ -204,7 +236,7 @@ export function AnalyticsPage() {
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="date" {...axis} />
-              <YAxis domain={[70, 130]} {...axis} />
+              <YAxis domain={autoDomain} allowDecimals={false} {...axis} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "hsl(var(--card))",
@@ -222,15 +254,15 @@ export function AnalyticsPage() {
           <ChartCard
             title="Blood Pressure (Systolic / Diastolic)"
             unit="Sphygmomanometer reading (mmHg)"
-            latest={latestVital ? `${latestVital.systolic}/${latestVital.diastolic} mmHg` : "120/80 mmHg"}
-            delta={latestVital && latestVital.systolic <= 120 ? "Optimal BP" : "Pre-hypertension"}
-            positive={latestVital ? latestVital.systolic <= 120 : true}
+            latest={latestVital ? `${latestVital.systolic}/${latestVital.diastolic} mmHg` : "—"}
+            delta={latestVital ? pressureStatus(Number(latestVital.systolic), Number(latestVital.diastolic)) : noData}
+            positive={latestVital ? latestVital.systolic < 120 && latestVital.diastolic < 80 : true}
             target="< 120/80 mmHg"
           >
             <LineChart data={filteredVitals}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="date" {...axis} />
-              <YAxis domain={[60, 150]} {...axis} />
+              <YAxis domain={autoDomain} allowDecimals={false} {...axis} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "hsl(var(--card))",
@@ -250,9 +282,9 @@ export function AnalyticsPage() {
           <ChartCard
             title="Resting Heart Rate"
             unit="Cardiac pulse frequency (bpm)"
-            latest={latestVital ? `${latestVital.heartRate} bpm` : "72 bpm"}
-            delta="Normal sinus rhythm"
-            positive={true}
+            latest={latestVital ? `${latestVital.heartRate} bpm` : "—"}
+            delta={latestVital ? heartRateStatus(Number(latestVital.heartRate)) : noData}
+            positive={latestVital ? latestVital.heartRate >= 50 && latestVital.heartRate <= 100 : true}
             target="60 – 100 bpm"
           >
             <AreaChart data={filteredVitals}>
@@ -264,7 +296,7 @@ export function AnalyticsPage() {
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="date" {...axis} />
-              <YAxis domain={[50, 100]} {...axis} />
+              <YAxis domain={autoDomain} allowDecimals={false} {...axis} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "hsl(var(--card))",
@@ -281,15 +313,15 @@ export function AnalyticsPage() {
           <ChartCard
             title="Body Weight Trajectory"
             unit="Recorded patient mass (kg)"
-            latest={latestVital ? `${latestVital.weightKg} kg` : "76.0 kg"}
-            delta="Stable (-3.5 kg over 1 yr)"
+            latest={latestVital ? `${latestVital.weightKg} kg` : "—"}
+            delta={weightChange === null ? (latestVital ? "First reading" : noData) : `${weightChange > 0 ? "+" : ""}${weightChange} kg since ${firstVital?.date}`}
             positive={true}
-            target="Healthy BMI range"
+            target="BMI 18.5 – 24.9"
           >
             <LineChart data={filteredVitals}>
               <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
               <XAxis dataKey="date" {...axis} />
-              <YAxis domain={[65, 90]} {...axis} />
+              <YAxis domain={["dataMin - 3", "dataMax + 3"]} {...axis} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "hsl(var(--card))",
@@ -321,6 +353,7 @@ export function AnalyticsPage() {
                 id="v-date"
                 type="date"
                 required
+                max={new Date().toISOString().split("T")[0]}
                 value={newVital.date}
                 onChange={(e) => setNewVital({ ...newVital, date: e.target.value })}
               />
@@ -334,7 +367,8 @@ export function AnalyticsPage() {
                   type="number"
                   required
                   value={newVital.systolic}
-                  onChange={(e) => setNewVital({ ...newVital, systolic: Number(e.target.value) })}
+                  onChange={(e) => setNewVital({ ...newVital, systolic: e.target.value })}
+                  min={60} max={260} placeholder="e.g. 120"
                 />
               </div>
               <div className="space-y-1.5">
@@ -344,7 +378,8 @@ export function AnalyticsPage() {
                   type="number"
                   required
                   value={newVital.diastolic}
-                  onChange={(e) => setNewVital({ ...newVital, diastolic: Number(e.target.value) })}
+                  onChange={(e) => setNewVital({ ...newVital, diastolic: e.target.value })}
+                  min={30} max={160} placeholder="e.g. 80"
                 />
               </div>
             </div>
@@ -357,7 +392,8 @@ export function AnalyticsPage() {
                   type="number"
                   required
                   value={newVital.bloodGlucose}
-                  onChange={(e) => setNewVital({ ...newVital, bloodGlucose: Number(e.target.value) })}
+                  onChange={(e) => setNewVital({ ...newVital, bloodGlucose: e.target.value })}
+                  min={20} max={800} placeholder="e.g. 95"
                 />
               </div>
               <div className="space-y-1.5">
@@ -367,7 +403,8 @@ export function AnalyticsPage() {
                   type="number"
                   required
                   value={newVital.heartRate}
-                  onChange={(e) => setNewVital({ ...newVital, heartRate: Number(e.target.value) })}
+                  onChange={(e) => setNewVital({ ...newVital, heartRate: e.target.value })}
+                  min={25} max={250} placeholder="e.g. 72"
                 />
               </div>
             </div>
@@ -380,7 +417,8 @@ export function AnalyticsPage() {
                 step="0.1"
                 required
                 value={newVital.weightKg}
-                onChange={(e) => setNewVital({ ...newVital, weightKg: Number(e.target.value) })}
+                onChange={(e) => setNewVital({ ...newVital, weightKg: e.target.value })}
+                  min={2} max={350} placeholder="e.g. 70.5"
               />
             </div>
 
@@ -388,7 +426,7 @@ export function AnalyticsPage() {
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Save Vital Record</Button>
+              <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save Vital Record"}</Button>
             </div>
           </form>
         </DialogContent>

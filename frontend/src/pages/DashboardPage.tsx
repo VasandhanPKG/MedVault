@@ -23,21 +23,23 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { api, getStoredUser } from "@/lib/api-client";
 
 export function DashboardPage() {
   const [patient, setPatient] = useState<any>(getStoredUser() || { name: "Patient" });
   const [records, setRecords] = useState<any[]>([]);
   const [vitals, setVitals] = useState<any[]>([]);
+  const [risk, setRisk] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     Promise.all([
       api.getProfile().catch(() => null),
       api.getRecords().catch(() => []),
-      api.getVitals().catch(() => [])
-    ]).then(([profileData, recordsData, vitalsData]) => {
+      api.getVitals().catch(() => []),
+      api.getRiskAnalysis().catch(() => null)
+    ]).then(([profileData, recordsData, vitalsData, riskData]) => {
+      setRisk(riskData);
       if (profileData && profileData.name) {
         setPatient(profileData);
       }
@@ -51,15 +53,40 @@ export function DashboardPage() {
     });
   }, []);
 
-  const healthScore = "--"; // Shown only when calculated from real patient data
+  const assessed = Boolean(risk?.hasData);
+  const healthScore = assessed ? `${risk.healthScore}` : "--";
+  const findingsCount = assessed ? risk.findings.length : 0;
   const recent = records.slice(0, 4);
 
   // Dynamic trend data only from real vitals
   const hasVitals = vitals.length > 0;
   const trendData = vitals.map(v => ({
     month: v.date.slice(5),
-    value: Number(v.bloodGlucose) || 100
+    value: Number.isFinite(Number(v.bloodGlucose)) ? Number(v.bloodGlucose) : null
   }));
+  const latestVital = hasVitals ? vitals[vitals.length - 1] : null;
+  const keyBiomarkers = latestVital
+    ? [
+        {
+          label: "Blood Pressure",
+          value: `${latestVital.systolic}/${latestVital.diastolic} mmHg`,
+          status: latestVital.systolic >= 130 || latestVital.diastolic >= 80
+            ? "High"
+            : latestVital.systolic >= 120 ? "Elevated" : "Normal",
+        },
+        {
+          label: "Blood Glucose",
+          value: `${latestVital.bloodGlucose} mg/dL`,
+          status: latestVital.bloodGlucose >= 126 ? "High" : latestVital.bloodGlucose >= 100 ? "Elevated" : latestVital.bloodGlucose < 70 ? "Low" : "Normal",
+        },
+        {
+          label: "Heart Rate",
+          value: `${latestVital.heartRate} bpm`,
+          status: latestVital.heartRate > 100 ? "High" : latestVital.heartRate < 50 ? "Low" : "Normal",
+        },
+        { label: "Weight", value: `${latestVital.weightKg} kg`, status: "Logged" },
+      ]
+    : [];
 
   return (
     <AppShell
@@ -76,7 +103,7 @@ export function DashboardPage() {
           </div>
           <p className="mt-4 text-3xl font-extrabold tracking-tight">{healthScore}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {records.length > 0 ? "Calculated from your records" : "Awaiting first lab report"}
+            {assessed ? "100 minus your risk score" : "Upload a report or log vitals"}
           </p>
         </div>
 
@@ -88,18 +115,18 @@ export function DashboardPage() {
             </span>
           </div>
           <p className="mt-4 text-3xl font-extrabold tracking-tight">{records.length}</p>
-          <p className="mt-1 text-xs text-muted-foreground">End-to-end encrypted</p>
+          <p className="mt-1 text-xs text-muted-foreground">Documents in your vault</p>
         </div>
 
         <div className="surface-card p-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-muted-foreground">AI Clinical Insights</p>
+            <p className="text-sm font-medium text-muted-foreground">Flagged Findings</p>
             <span className="flex size-9 items-center justify-center rounded-xl bg-accent text-accent-foreground">
               <BrainCircuit className="size-[18px]" />
             </span>
           </div>
-          <p className="mt-4 text-3xl font-extrabold tracking-tight">{records.length > 0 ? `${records.length}` : "0"}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Grounded strictly in your vault</p>
+          <p className="mt-4 text-3xl font-extrabold tracking-tight">{findingsCount}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Out-of-range values and active conditions</p>
         </div>
 
         <div className="surface-card p-5">
@@ -110,10 +137,12 @@ export function DashboardPage() {
             </span>
           </div>
           <p className="mt-4 text-3xl font-extrabold tracking-tight">
-            {records.length > 0 ? "Low-Mod" : "Unassessed"}
+            {assessed ? risk.riskCategory : "Unassessed"}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {records.length > 0 ? "Based on lab panels" : "Requires medical reports"}
+            {assessed ? (
+              <Link to="/risk" className="hover:underline">Risk score {risk.overallScore}/100 · view details</Link>
+            ) : "Requires biomarkers, vitals or conditions"}
           </p>
         </div>
       </div>
@@ -273,20 +302,18 @@ export function DashboardPage() {
             <Activity className="size-[18px] text-primary" />
             <p className="text-sm font-bold">Key Biomarkers</p>
           </div>
-          {vitals.length > 0 ? (
-            <div className="mt-5 space-y-5">
-              {[
-                { label: "Blood Pressure", value: `${vitals[vitals.length - 1].systolic}/${vitals[vitals.length - 1].diastolic} mmHg`, pct: 75 },
-                { label: "Blood Glucose", value: `${vitals[vitals.length - 1].bloodGlucose} mg/dL`, pct: 60 },
-                { label: "Heart Rate", value: `${vitals[vitals.length - 1].heartRate} bpm`, pct: 65 },
-                { label: "Weight", value: `${vitals[vitals.length - 1].weightKg} kg`, pct: 70 },
-              ].map((m) => (
-                <div key={m.label}>
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-muted-foreground">{m.label}</span>
+          {keyBiomarkers.length > 0 ? (
+            <div className="mt-5 space-y-4">
+              <p className="text-xs text-muted-foreground">Latest reading · {latestVital.date}</p>
+              {keyBiomarkers.map((m) => (
+                <div key={m.label} className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">{m.label}</span>
+                  <span className="flex items-center gap-2">
                     <span className="font-semibold">{m.value}</span>
-                  </div>
-                  <Progress value={m.pct} className="mt-2 h-2" />
+                    <Badge variant={m.status === "Normal" || m.status === "Logged" ? "secondary" : "outline"} className="text-[10px]">
+                      {m.status}
+                    </Badge>
+                  </span>
                 </div>
               ))}
             </div>
