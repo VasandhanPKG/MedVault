@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import { db, PatientProfile, UserAccount } from '../services/database';
+import { db, isAcceptedBloodGroup, PatientProfile, UserAccount } from '../services/database';
 import { AuthenticatedRequest } from '../middleware/auth.middleware';
 
 const TEXT_FIELDS = ['name', 'dob', 'gender', 'bloodGroup', 'phone', 'height', 'weight'] as const;
@@ -44,6 +44,9 @@ export const updateProfile = async (req: AuthenticatedRequest, res: Response) =>
     if (isNaN(dob.getTime()) || dob > new Date()) {
       return res.status(400).json({ error: 'Date of birth must be a valid date in the past.' });
     }
+  }
+  if (updates.bloodGroup && !isAcceptedBloodGroup(updates.bloodGroup)) {
+    return res.status(400).json({ error: 'Please choose a valid blood group.' });
   }
   const allergies = cleanStringList(body.allergies);
   if (allergies) updates.allergies = allergies;

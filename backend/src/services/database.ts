@@ -22,6 +22,28 @@ export interface PatientProfile {
   isProfileComplete?: boolean;
 }
 
+export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
+/** 'Unknown' is the patient saying they do not know it; 'Not set' means they were never asked or did not answer. */
+export const isAcceptedBloodGroup = (value: string): boolean =>
+  BLOOD_GROUPS.includes(value) || value === 'Unknown' || value === 'Not set';
+
+/**
+ * Health details of a profile nobody has filled in yet. These must stay visibly
+ * empty: they are shown to emergency responders, so never put sample values here.
+ */
+export const emptyHealthDetails = () => ({
+  dob: '',
+  gender: 'Unspecified',
+  bloodGroup: 'Not set',
+  phone: '',
+  height: '',
+  weight: '',
+  allergies: [] as string[],
+  conditions: [] as string[],
+  emergencyContact: { name: '', relation: '', phone: '' },
+});
+
 export interface UserAccount extends PatientProfile {
   passwordHash: string;
 }
@@ -499,7 +521,8 @@ class DatabaseService {
             allergies: Array.isArray(data.allergies) ? data.allergies : [],
             conditions: Array.isArray(data.conditions) ? data.conditions : [],
             emergencyContact: typeof data.emergency_contact === 'object' ? data.emergency_contact : { name: '', relation: '', phone: '' },
-            isProfileComplete: data.is_profile_complete ?? true,
+            // Left undefined when not stored, so the app works it out from the filled-in fields.
+            isProfileComplete: data.is_profile_complete ?? undefined,
             passwordHash: data.password_hash
           };
         }
@@ -547,18 +570,10 @@ class DatabaseService {
     let userIndex = this.localDb.users.findIndex(u => u.id === id);
     if (userIndex === -1) {
       const newUser: UserAccount = {
+        ...emptyHealthDetails(),
         id,
         name: updates.name || 'Patient',
-        dob: updates.dob || '',
-        gender: updates.gender || 'Unspecified',
-        bloodGroup: updates.bloodGroup || 'O+',
         email: updates.email || '',
-        phone: updates.phone || '',
-        height: updates.height || '175 cm',
-        weight: updates.weight || '70 kg',
-        allergies: updates.allergies || [],
-        conditions: updates.conditions || [],
-        emergencyContact: updates.emergencyContact || { name: '', relation: '', phone: '' },
         passwordHash: '',
         isProfileComplete: updates.isProfileComplete ?? false
       };

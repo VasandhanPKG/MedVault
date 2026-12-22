@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { hasValue, isPlaceholderPhone, realEmergencyContact } from './patient-display';
 
 /** Every backend route lives under /api, so accept the server address with or without it. */
 export const normalizeApiBaseUrl = (url: string): string => {
@@ -89,15 +90,11 @@ export const isProfileComplete = (user: any): boolean => {
   if (user.isProfileComplete === true) return true;
   const hasName = Boolean(user.name && user.name.trim().length > 0 && user.name !== "Patient");
   const hasDob = Boolean(user.dob && user.dob.trim().length > 0);
-  const hasGender = Boolean(user.gender && user.gender !== "Unspecified");
-  const hasBloodGroup = Boolean(user.bloodGroup && user.bloodGroup !== "Not set" && user.bloodGroup.trim().length > 0);
-  const hasPhone = Boolean(user.phone && user.phone.trim().length > 5 && !user.phone.includes("00000 00000"));
-  const hasEmergency = Boolean(
-    user.emergencyContact &&
-    user.emergencyContact.name &&
-    user.emergencyContact.phone &&
-    !user.emergencyContact.phone.includes("00000 00000")
-  );
+  const hasGender = hasValue(user.gender);
+  const hasBloodGroup = hasValue(user.bloodGroup);
+  const hasPhone = Boolean(user.phone && user.phone.trim().length > 5 && !isPlaceholderPhone(user.phone));
+  const contact = realEmergencyContact(user.emergencyContact);
+  const hasEmergency = Boolean(contact.name && contact.phone);
 
   return Boolean(hasName && hasDob && hasGender && hasBloodGroup && hasPhone && hasEmergency);
 };

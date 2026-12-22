@@ -24,7 +24,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api, NetworkError } from "@/lib/api-client";
+import { displayValue, realEmergencyContact } from "@/lib/patient-display";
 import { cn } from "@/lib/utils";
+
+/** Shown in place of an empty list, so missing data is never mistaken for a clean history. */
+function EmptyList({ items, offline, label }: { items: unknown[]; offline?: boolean; label: string }) {
+  if (items.length > 0) return null;
+  return (
+    <p className="p-3.5 text-xs text-slate-400 print:text-black">
+      {offline
+        ? `${label} are not included in the offline copy. Reconnect to view them.`
+        : `No ${label.toLowerCase()} recorded in MedVault.`}
+    </p>
+  );
+}
 
 export function EmergencyResponderPage() {
   const { token } = useParams<{ token: string }>();
@@ -129,6 +142,12 @@ export function EmergencyResponderPage() {
   }
 
   const { patient, validUntil, type = "emergency" } = data;
+  const contact = realEmergencyContact(patient.emergencyContact);
+  const bloodGroup = displayValue(patient.bloodGroup);
+  const conditions: any[] = data.conditions || [];
+  const records: any[] = data.records || [];
+  const prescriptions: any[] = data.prescriptions || [];
+  const vaccinations: any[] = data.vaccinations || [];
 
   const handlePrint = () => {
     window.print();
@@ -207,9 +226,9 @@ export function EmergencyResponderPage() {
                 {patient.name}
               </h1>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400 pt-1 print:text-black">
-                <span>DOB: <strong className="text-slate-200 print:text-black">{patient.dob || "1992-04-18"}</strong></span>
-                <span>Gender: <strong className="text-slate-200 print:text-black">{patient.gender || "Male"}</strong></span>
-                <span>Height/Weight: <strong className="text-slate-200 print:text-black">{patient.height || "178 cm"} / {patient.weight || "76 kg"}</strong></span>
+                <span>DOB: <strong className="text-slate-200 print:text-black">{displayValue(patient.dob)}</strong></span>
+                <span>Gender: <strong className="text-slate-200 print:text-black">{displayValue(patient.gender)}</strong></span>
+                <span>Height/Weight: <strong className="text-slate-200 print:text-black">{displayValue(patient.height)} / {displayValue(patient.weight)}</strong></span>
               </div>
             </div>
 
@@ -218,8 +237,13 @@ export function EmergencyResponderPage() {
               <span className="text-[10px] font-bold uppercase tracking-wider text-red-400 flex items-center gap-1">
                 <Heart className="size-3 fill-red-500 text-red-500" /> Blood Group
               </span>
-              <span className="text-4xl sm:text-5xl font-black text-red-400 mt-0.5 print:text-red-600">
-                {patient.bloodGroup || "O+"}
+              <span
+                className={cn(
+                  "font-black text-red-400 mt-0.5 print:text-red-600",
+                  bloodGroup.length <= 3 ? "text-4xl sm:text-5xl" : "text-xl"
+                )}
+              >
+                {bloodGroup}
               </span>
             </div>
           </div>
@@ -242,7 +266,7 @@ export function EmergencyResponderPage() {
                 </span>
               ))
             ) : (
-              <span className="text-xs text-slate-400">No known drug allergies reported.</span>
+              <span className="text-xs text-amber-200 print:text-black">None recorded by the patient. This does not confirm there are no allergies.</span>
             )}
           </div>
         </div>
@@ -257,22 +281,8 @@ export function EmergencyResponderPage() {
                 <h2>Patient Health & Illness Journey Timeline</h2>
               </div>
               <div className="space-y-3">
-                {(data.conditions || [
-                  {
-                    title: "L4-L5 Lumbar Disc Bulge & Sciatica",
-                    status: "active",
-                    startDate: "2026-08-01",
-                    diagnosis: "MRI confirmed posterior diffuse disc protrusion at L4-L5.",
-                    outcome: "Undergoing physiotherapy and core stabilization.",
-                  },
-                  {
-                    title: "Severe Vitamin D3 Deficiency",
-                    status: "resolved",
-                    startDate: "2024-11-10",
-                    endDate: "2025-02-28",
-                    diagnosis: "Serum D3 11.2 ng/mL. Resolved to 39.4 ng/mL post-supplementation.",
-                  },
-                ]).map((c: any, idx: number) => (
+                <EmptyList items={conditions} offline={data.offline} label="Condition details" />
+                {conditions.map((c: any, idx: number) => (
                   <div key={idx} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-xs space-y-1.5">
                     <div className="flex items-center justify-between">
                       <strong className="text-sm text-white font-bold">{c.title}</strong>
@@ -294,18 +304,8 @@ export function EmergencyResponderPage() {
                 <h2>Verified Diagnostic Lab & Radiology Records</h2>
               </div>
               <div className="space-y-2.5 text-xs">
-                {(data.records || [
-                  {
-                    name: "Comprehensive Metabolic Panel & Lipid Profile",
-                    date: "2026-05-10",
-                    summary: "Fasting glucose 108 mg/dL (Borderline), HbA1c 5.9%, Total Cholesterol 210 mg/dL.",
-                  },
-                  {
-                    name: "MRI Lumbar Spine (L1-S1)",
-                    date: "2026-08-05",
-                    summary: "Diffuse posterior disc bulge at L4-L5 causing mild thecal sac compression.",
-                  },
-                ]).map((r: any, idx: number) => (
+                <EmptyList items={records} offline={data.offline} label="Medical records" />
+                {records.map((r: any, idx: number) => (
                   <div key={idx} className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-1">
                     <div className="flex items-center justify-between">
                       <strong className="text-sm text-white font-bold">{r.name}</strong>
@@ -327,13 +327,8 @@ export function EmergencyResponderPage() {
               <h2>Active Electronic Prescriptions</h2>
             </div>
             <div className="space-y-3">
-              {(data.prescriptions || [
-                {
-                  name: "Endocrinology Clinical Prescription",
-                  date: "2026-05-12",
-                  summary: "Prescribed Metformin 500mg once daily after dinner; Lifestyle dietary modifications; Repeat HbA1c in 90 days.",
-                },
-              ]).map((rx: any, idx: number) => (
+              <EmptyList items={prescriptions} offline={data.offline} label="Prescriptions" />
+              {prescriptions.map((rx: any, idx: number) => (
                 <div key={idx} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-xs space-y-2">
                   <div className="flex items-center justify-between">
                     <strong className="text-sm text-white font-bold">{rx.name}</strong>
@@ -356,12 +351,8 @@ export function EmergencyResponderPage() {
               <h2>Official Immunization Records</h2>
             </div>
             <div className="divide-y divide-slate-800 border border-slate-800 rounded-2xl overflow-hidden text-xs">
-              {(data.vaccinations || [
-                { vaccineName: "COVID-19 mRNA Vaccine", targetDisease: "SARS-CoV-2", doseNumber: 2, totalDoses: 2, dateAdministered: "2021-08-14" },
-                { vaccineName: "COVID-19 Bivalent Booster", targetDisease: "SARS-CoV-2 (Omicron)", doseNumber: 3, totalDoses: 3, dateAdministered: "2023-01-20" },
-                { vaccineName: "Hepatitis B Recombinant", targetDisease: "Hepatitis B", doseNumber: 3, totalDoses: 3, dateAdministered: "2019-06-10" },
-                { vaccineName: "Tdap (Tetanus, Diphtheria, Pertussis)", targetDisease: "Tetanus", doseNumber: 1, totalDoses: 1, dateAdministered: "2022-04-18" },
-              ]).map((v: any, idx: number) => (
+              <EmptyList items={vaccinations} offline={data.offline} label="Vaccinations" />
+              {vaccinations.map((v: any, idx: number) => (
                 <div key={idx} className="p-3.5 bg-slate-950 flex items-center justify-between">
                   <div>
                     <strong className="text-white font-bold">{v.vaccineName}</strong>
@@ -390,22 +381,22 @@ export function EmergencyResponderPage() {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-950 border border-slate-800 rounded-2xl p-5">
                 <div>
-                  <p className="text-lg font-bold text-white">{patient.emergencyContact?.name || "Primary Contact"}</p>
+                  <p className="text-lg font-bold text-white">{contact.name || "No emergency contact recorded"}</p>
                   <p className="text-xs text-slate-400">
-                    Relation: <span className="text-slate-200">{patient.emergencyContact?.relation || "Family"}</span>
+                    Relation: <span className="text-slate-200">{contact.relation || "Not set"}</span>
                   </p>
                   <p className="text-base font-mono text-emerald-400 font-bold mt-1">
-                    {patient.emergencyContact?.phone || "+91 98111 20034"}
+                    {contact.phone || "No phone number recorded"}
                   </p>
                 </div>
 
-                {patient.emergencyContact?.phone && (
+                {contact.phone && (
                   <Button
                     asChild
                     size="lg"
                     className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-6 px-6 rounded-2xl shadow-lg flex items-center gap-2"
                   >
-                    <a href={`tel:${patient.emergencyContact.phone.replace(/[^0-9+]/g, "")}`}>
+                    <a href={`tel:${contact.phone.replace(/[^0-9+]/g, "")}`}>
                       <PhoneCall className="size-5" /> Call Contact Now
                     </a>
                   </Button>
@@ -430,7 +421,7 @@ export function EmergencyResponderPage() {
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-slate-400">No active conditions reported.</p>
+                  <p className="text-xs text-slate-400">No conditions recorded by the patient.</p>
                 )}
               </div>
             </div>

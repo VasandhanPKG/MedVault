@@ -41,6 +41,7 @@ import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api, getStoredUser, setStoredUser } from "@/lib/api-client";
+import { displayValue, realEmergencyContact } from "@/lib/patient-display";
 import { cn } from "@/lib/utils";
 
 
@@ -191,6 +192,7 @@ export function EmergencyPage() {
     loadTokens("emergency");
   }, []);
 
+  const contact = realEmergencyContact(patient.emergencyContact);
   const currentTab = qrTabs.find((t) => t.id === activeTab) || qrTabs[0];
   const TabIcon = currentTab.icon;
 
@@ -207,7 +209,7 @@ export function EmergencyPage() {
         bg: patient.bloodGroup || "Not set",
         all: patient.allergies || [],
         cnd: patient.conditions || [],
-        ec: patient.emergencyContact || { name: "", phone: "", relation: "" },
+        ec: contact,
         exp: tokenExpiresAt || new Date(Date.now() + durationHours * 3600 * 1000).toISOString(),
       };
       const encodedData = btoa(unescape(encodeURIComponent(JSON.stringify(compactPayload))));
@@ -488,13 +490,13 @@ export function EmergencyPage() {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Patient Name</span>
                   <p className="font-bold text-base text-foreground">{patient.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    DOB: {patient.dob || "1992-04-18"} · Gender: {patient.gender || "Male"}
+                    DOB: {displayValue(patient.dob)} · Gender: {displayValue(patient.gender)}
                   </p>
                 </div>
 
                 <div className="flex flex-col items-center justify-center bg-red-500/10 border border-red-500/30 rounded-xl px-3.5 py-2 text-center">
                   <span className="text-[9px] font-bold uppercase tracking-wider text-red-400">Blood Group</span>
-                  <span className="text-xl font-black text-red-400 mt-0.5">{patient.bloodGroup || "O+"}</span>
+                  <span className="text-xl font-black text-red-400 mt-0.5">{displayValue(patient.bloodGroup)}</span>
                 </div>
               </div>
 
@@ -542,7 +544,7 @@ export function EmergencyPage() {
                       </div>
                       <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface/50 border border-border">
                         <span className="flex items-center gap-2 text-foreground font-medium">
-                          <ShieldAlert className="size-3.5 text-amber-400" /> Critical Drug Allergies ({patient.allergies?.join(", ") || "Penicillin"})
+                          <ShieldAlert className="size-3.5 text-amber-400" /> Critical Drug Allergies ({patient.allergies?.join(", ") || "none recorded"})
                         </span>
                         <Badge variant="secondary" className="text-[10px]">Visible</Badge>
                       </div>
@@ -813,13 +815,13 @@ export function EmergencyPage() {
                               </span>
                               <h4 className="text-xl font-black text-white mt-0.5">{patient.name}</h4>
                               <p className="text-[11px] text-slate-400">
-                                DOB: {patient.dob} · {patient.gender}
+                                DOB: {displayValue(patient.dob)} · {displayValue(patient.gender)}
                               </p>
                             </div>
 
                             <div className="bg-red-500/15 border border-red-500/40 rounded-xl px-2.5 py-1.5 text-center">
                               <span className="text-[8px] font-bold uppercase text-red-400 block">Blood</span>
-                              <span className="text-base font-black text-red-400">{patient.bloodGroup}</span>
+                              <span className="text-base font-black text-red-400">{displayValue(patient.bloodGroup)}</span>
                             </div>
                           </div>
                         </div>
@@ -831,6 +833,9 @@ export function EmergencyPage() {
                             <span>Critical Allergies</span>
                           </div>
                           <div className="flex flex-wrap gap-1.5">
+                            {!patient.allergies?.length && (
+                              <span className="text-[11px] text-amber-200">None recorded</span>
+                            )}
                             {patient.allergies?.map((a: string) => (
                               <Badge key={a} variant="secondary" className="bg-amber-500/20 text-amber-300 border-amber-500/30 text-[10px]">
                                 ⚠️ {a}
@@ -849,14 +854,15 @@ export function EmergencyPage() {
                               </span>
                               <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 flex items-center justify-between">
                                 <div>
-                                  <p className="text-xs font-bold text-white">{patient.emergencyContact?.name}</p>
+                                  <p className="text-xs font-bold text-white">{contact.name || "No emergency contact"}</p>
                                   <p className="text-[10px] text-emerald-400 font-mono font-bold">
-                                    {patient.emergencyContact?.phone}
+                                    {contact.phone || "No phone number"}
                                   </p>
                                 </div>
                                 <Button
                                   size="sm"
-                                  onClick={() => toast.success(`Simulated dialing ${patient.emergencyContact?.phone}…`)}
+                                  disabled={!contact.phone}
+                                  onClick={() => toast.success(`Simulated dialing ${contact.phone}…`)}
                                   className="h-8 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs gap-1 font-bold"
                                 >
                                   <PhoneCall className="size-3.5" /> Call
@@ -884,7 +890,7 @@ export function EmergencyPage() {
                         {activeTab === "doctor" && (
                           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                             <div className="flex items-center gap-1.5 text-sky-400 font-bold text-xs">
-                              <Stethoscope className="size-3.5" /> Clinical Illness Timeline
+                              <Stethoscope className="size-3.5" /> Clinical Illness Timeline (sample data)
                             </div>
                             <div className="space-y-2 text-[11px]">
                               <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1">
@@ -902,7 +908,7 @@ export function EmergencyPage() {
                         {activeTab === "pharmacy" && (
                           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                             <div className="flex items-center gap-1.5 text-emerald-400 font-bold text-xs">
-                              <Pill className="size-3.5" /> Active Prescriptions
+                              <Pill className="size-3.5" /> Active Prescriptions (sample data)
                             </div>
                             <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs">
                               <div className="flex items-center justify-between">
@@ -919,7 +925,7 @@ export function EmergencyPage() {
                         {activeTab === "general" && (
                           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                             <div className="flex items-center gap-1.5 text-purple-400 font-bold text-xs">
-                              <Syringe className="size-3.5" /> Immunization Passport
+                              <Syringe className="size-3.5" /> Immunization Passport (sample data)
                             </div>
                             <div className="space-y-1.5 text-[11px]">
                               <div className="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-between">
@@ -967,11 +973,11 @@ export function EmergencyPage() {
                         <div className="space-y-1">
                           <span className="text-xs text-slate-400 uppercase font-bold tracking-wider">Patient Health Portal</span>
                           <h3 className="text-2xl font-black text-white">{patient.name}</h3>
-                          <p className="text-xs text-slate-400">DOB: {patient.dob} · Gender: {patient.gender} · Height: {patient.height} · Weight: {patient.weight}</p>
+                          <p className="text-xs text-slate-400">DOB: {displayValue(patient.dob)} · Gender: {displayValue(patient.gender)} · Height: {displayValue(patient.height)} · Weight: {displayValue(patient.weight)}</p>
                         </div>
                         <div className="bg-red-500/10 border border-red-500/40 rounded-2xl px-5 py-3 text-center">
                           <span className="text-[10px] font-bold text-red-400 uppercase">Blood Group</span>
-                          <span className="text-2xl font-black text-red-400 block">{patient.bloodGroup}</span>
+                          <span className="text-2xl font-black text-red-400 block">{displayValue(patient.bloodGroup)}</span>
                         </div>
                       </div>
 
@@ -981,6 +987,9 @@ export function EmergencyPage() {
                             <AlertTriangle className="size-4" /> Critical Drug Allergies
                           </span>
                           <div className="flex flex-wrap gap-1.5">
+                            {!patient.allergies?.length && (
+                              <span className="text-[11px] text-amber-200">None recorded</span>
+                            )}
                             {patient.allergies?.map((a: string) => (
                               <Badge key={a} variant="secondary" className="bg-amber-500/20 text-amber-300 border-amber-500/30 text-xs">
                                 ⚠️ {a}
@@ -993,8 +1002,8 @@ export function EmergencyPage() {
                           <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
                             <Phone className="size-4" /> Emergency Contact
                           </span>
-                          <p className="text-sm font-bold text-white">{patient.emergencyContact?.name} ({patient.emergencyContact?.relation})</p>
-                          <p className="text-xs text-emerald-400 font-mono font-bold">{patient.emergencyContact?.phone}</p>
+                          <p className="text-sm font-bold text-white">{contact.name ? `${contact.name} (${contact.relation || "relation not set"})` : "No emergency contact"}</p>
+                          <p className="text-xs text-emerald-400 font-mono font-bold">{contact.phone || "No phone number"}</p>
                         </div>
                       </div>
                     </div>

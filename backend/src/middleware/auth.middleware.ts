@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { db, UserAccount } from '../services/database';
+import { db, emptyHealthDetails, UserAccount } from '../services/database';
 import { TokenVerificationError, verifyAccessToken } from '../services/token-verifier';
 
 export interface AuthenticatedRequest extends Request {
@@ -53,22 +53,10 @@ async function ensureUserExists(user: { id: string; email: string; name: string 
     const existing = await db.findUserById(user.id);
     if (!existing) {
       const newUser: UserAccount = {
+        ...emptyHealthDetails(),
         id: user.id,
         name: user.name,
         email: user.email,
-        dob: '1995-01-01',
-        gender: 'Unspecified',
-        bloodGroup: 'Not set',
-        phone: '+91 00000 00000',
-        height: '170 cm',
-        weight: '65 kg',
-        allergies: [],
-        conditions: [],
-        emergencyContact: {
-          name: 'Emergency Contact',
-          relation: 'Family',
-          phone: '+91 00000 00000'
-        },
         passwordHash: ''
       };
       await db.createUser(newUser);

@@ -14,8 +14,7 @@ import {
 import { Brand } from "@/components/app-shell";
 import { AuthLayout } from "@/components/auth-layout";
 import { api, setAuthToken, setStoredUser, isProfileComplete } from "@/lib/api-client";
-
-const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+import { BLOOD_GROUP_OPTIONS } from "@/lib/patient-display";
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -24,8 +23,8 @@ export function RegisterPage() {
   const [formData, setFormData] = useState({
     name: "",
     dob: "",
-    gender: "Unspecified",
-    bloodGroup: "O+",
+    gender: "",
+    bloodGroup: "",
     phone: "",
     email: "",
     password: "",
@@ -184,9 +183,9 @@ export function RegisterPage() {
                 <SelectValue placeholder="Select" />
               </SelectTrigger>
               <SelectContent>
-                {bloodGroups.map((b) => (
-                  <SelectItem key={b} value={b}>
-                    {b}
+                {BLOOD_GROUP_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>

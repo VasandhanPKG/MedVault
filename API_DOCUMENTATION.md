@@ -65,18 +65,19 @@ Verifies backend server status and timestamp.
     "gender": "Female",
     "bloodGroup": "A+",
     "phone": "+1 (555) 234-5678",
-    "height": "175 cm",
-    "weight": "70 kg",
+    "height": "",
+    "weight": "",
     "allergies": [],
     "conditions": [],
     "emergencyContact": {
-      "name": "Primary Contact",
-      "relation": "Family",
-      "phone": "+91 98000 00001"
+      "name": "",
+      "relation": "",
+      "phone": ""
     }
   }
 }
 ```
+Details the user did not enter are returned empty (`bloodGroup` as `"Not set"`, `gender` as `"Unspecified"`), never as sample values.
 
 ---
 

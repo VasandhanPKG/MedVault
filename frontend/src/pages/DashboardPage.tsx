@@ -24,6 +24,7 @@ import { AppShell } from "@/components/app-shell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api, getStoredUser } from "@/lib/api-client";
+import { displayValue, realEmergencyContact } from "@/lib/patient-display";
 
 export function DashboardPage() {
   const [patient, setPatient] = useState<any>(getStoredUser() || { name: "Patient" });
@@ -232,7 +233,7 @@ export function DashboardPage() {
               <p className="text-sm font-bold">Emergency QR</p>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              Blood group {patient.bloodGroup || "Not set"} · Contact {patient.emergencyContact?.name || "Family"}
+              Blood group {displayValue(patient.bloodGroup)} · Contact {displayValue(realEmergencyContact(patient.emergencyContact).name)}
             </p>
             <div className="mt-4 flex items-center gap-4">
               <Button size="sm" className="w-full" asChild>

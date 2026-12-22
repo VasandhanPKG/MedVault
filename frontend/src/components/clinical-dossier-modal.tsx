@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api, getStoredUser } from "@/lib/api-client";
+import { displayValue, realEmergencyContact } from "@/lib/patient-display";
 import { cn } from "@/lib/utils";
 
 interface DossierProps {
@@ -65,6 +66,8 @@ export function ClinicalDossierModal({
     allergies: [],
     emergencyContact: { name: "Not specified", relation: "Family", phone: "" },
   };
+
+  const contact = realEmergencyContact(patient.emergencyContact);
 
   const handlePrint = () => {
     window.print();
@@ -120,7 +123,7 @@ export function ClinicalDossierModal({
               <Heart className="size-6 text-red-500 fill-red-500 shrink-0" />
               <div>
                 <span className="text-[10px] uppercase font-bold text-red-400 block tracking-wider">Blood Group</span>
-                <span className="text-2xl font-black text-red-400">{patient.bloodGroup || "O+"}</span>
+                <span className="text-2xl font-black text-red-400">{displayValue(patient.bloodGroup)}</span>
               </div>
             </div>
           </div>
@@ -133,16 +136,16 @@ export function ClinicalDossierModal({
             </div>
             <div>
               <span className="text-slate-400 print:text-slate-600 block text-[10px] uppercase font-bold">Date of Birth</span>
-              <strong className="text-sm font-bold text-white print:text-black">{patient.dob || "1992-04-18"}</strong>
+              <strong className="text-sm font-bold text-white print:text-black">{displayValue(patient.dob)}</strong>
             </div>
             <div>
               <span className="text-slate-400 print:text-slate-600 block text-[10px] uppercase font-bold">Gender / Physique</span>
-              <strong className="text-sm font-bold text-white print:text-black">{patient.gender || "Male"} · {patient.height} / {patient.weight}</strong>
+              <strong className="text-sm font-bold text-white print:text-black">{displayValue(patient.gender)} · {displayValue(patient.height)} / {displayValue(patient.weight)}</strong>
             </div>
             <div>
               <span className="text-slate-400 print:text-slate-600 block text-[10px] uppercase font-bold">Emergency Contact</span>
               <strong className="text-sm font-bold text-white print:text-black">
-                {patient.emergencyContact?.name || "Next of Kin"} ({patient.emergencyContact?.phone || "+91 98111 20034"})
+                {contact.name ? `${contact.name} (${contact.phone || "no phone number"})` : "Not set"}
               </strong>
             </div>
           </div>
@@ -160,7 +163,7 @@ export function ClinicalDossierModal({
                   </Badge>
                 ))
               ) : (
-                <span className="text-slate-400">No known drug allergies reported.</span>
+                <span className="text-slate-400">None recorded by the patient. This does not confirm there are no allergies.</span>
               )}
             </div>
           </div>

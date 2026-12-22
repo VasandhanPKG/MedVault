@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.users (
     email TEXT UNIQUE NOT NULL,
     dob TEXT,
     gender TEXT,
-    blood_group TEXT DEFAULT 'O+',
+    blood_group TEXT DEFAULT 'Not set',
     phone TEXT,
     height TEXT,
     weight TEXT,

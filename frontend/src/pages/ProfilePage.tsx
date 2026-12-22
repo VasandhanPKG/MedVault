@@ -16,9 +16,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { api, getStoredUser, setStoredUser, isProfileComplete } from "@/lib/api-client";
+import { BLOOD_GROUP_OPTIONS, displayValue, hasValue, isPlaceholderPhone } from "@/lib/patient-display";
 import { cn } from "@/lib/utils";
 
-const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const genders = ["Male", "Female", "Non-binary", "Other", "Prefer not to say"];
 
 const privacy = [
@@ -49,11 +49,11 @@ export function ProfilePage() {
       name: "",
       email: "",
       dob: "",
-      gender: "Male",
-      bloodGroup: "O+",
+      gender: "",
+      bloodGroup: "",
       phone: "",
-      height: "175 cm",
-      weight: "70 kg",
+      height: "",
+      weight: "",
       allergies: [],
       conditions: [],
       emergencyContact: { name: "", relation: "", phone: "" },
@@ -62,7 +62,8 @@ export function ProfilePage() {
   );
   const [saving, setSaving] = useState(false);
 
-  const isComplete = isProfileComplete(profile);
+  // Judged on the saved profile, not on edits still being typed.
+  const isComplete = isProfileComplete(getStoredUser());
 
   useEffect(() => {
     api.getProfile()
@@ -71,8 +72,6 @@ export function ProfilePage() {
           setProfile((prev: any) => ({
             ...prev,
             ...data,
-            gender: data.gender && data.gender !== "Unspecified" ? data.gender : prev.gender || "Male",
-            bloodGroup: data.bloodGroup && data.bloodGroup !== "Not set" ? data.bloodGroup : prev.bloodGroup || "O+",
             emergencyContact: data.emergencyContact || prev.emergencyContact || { name: "", relation: "", phone: "" }
           }));
           setStoredUser({ ...getStoredUser(), ...data });
@@ -101,7 +100,17 @@ export function ProfilePage() {
       return;
     }
 
-    if (!profile.phone || profile.phone.trim().length < 6 || profile.phone.includes("00000 00000")) {
+    if (!hasValue(profile.gender)) {
+      toast.error("Please select your gender.");
+      return;
+    }
+
+    if (!hasValue(profile.bloodGroup)) {
+      toast.error("Please choose your blood group, or \"Don't know\" if you are not sure.");
+      return;
+    }
+
+    if (!profile.phone || profile.phone.trim().length < 6 || isPlaceholderPhone(profile.phone)) {
       toast.error("Please enter a valid phone number.");
       return;
     }
@@ -111,7 +120,7 @@ export function ProfilePage() {
       return;
     }
 
-    if (!profile.emergencyContact?.phone || profile.emergencyContact.phone.trim().length < 6 || profile.emergencyContact.phone.includes("00000 00000")) {
+    if (!profile.emergencyContact?.phone || profile.emergencyContact.phone.trim().length < 6 || isPlaceholderPhone(profile.emergencyContact.phone)) {
       toast.error("Please provide a valid emergency contact phone number.");
       return;
     }
@@ -140,17 +149,9 @@ export function ProfilePage() {
         }, 800);
       }
     } catch (err: any) {
-      console.warn("Profile update remote warning, saving locally:", err);
-      setProfile(updatedPayload);
-      setStoredUser(updatedPayload);
-      window.dispatchEvent(new Event("storage"));
-      toast.success("Profile saved successfully!");
-
-      if (location.state?.requiredSetup || !isComplete) {
-        setTimeout(() => {
-          navigate("/dashboard");
-        }, 800);
-      }
+      // Emergency passes read the server's copy, so an unsaved profile must not look saved.
+      console.error("Profile update failed:", err);
+      toast.error(`Your profile was not saved. ${err?.message || "Please try again."}`);
     } finally {
       setSaving(false);
     }
@@ -200,9 +201,9 @@ export function ProfilePage() {
             <p className="text-sm text-muted-foreground">{profile.email || "No email on file"}</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Badge variant="secondary" className="font-bold flex items-center gap-1">
-                <Heart className="size-3 text-red-500 fill-red-500" /> Blood Group: {profile.bloodGroup || "O+"}
+                <Heart className="size-3 text-red-500 fill-red-500" /> Blood Group: {displayValue(profile.bloodGroup)}
               </Badge>
-              <Badge variant="outline">{profile.gender || "Unspecified"}</Badge>
+              <Badge variant="outline">Gender: {displayValue(profile.gender)}</Badge>
               {isComplete ? (
                 <Badge className="bg-emerald-600 text-white font-semibold flex items-center gap-1">
                   <CheckCircle2 className="size-3" /> Profile Active
@@ -215,8 +216,8 @@ export function ProfilePage() {
             </div>
             <div className="mt-6 grid w-full grid-cols-2 gap-3">
               {[
-                ["Height", profile.height || "175 cm"],
-                ["Weight", profile.weight || "70 kg"],
+                ["Height", displayValue(profile.height)],
+                ["Weight", displayValue(profile.weight)],
               ].map(([k, v]) => (
                 <div key={k} className="rounded-xl bg-surface p-3 border border-border/50">
                   <p className="text-xs text-muted-foreground">{k}</p>
@@ -234,7 +235,7 @@ export function ProfilePage() {
                 <h2 className="font-bold">Personal information</h2>
               </div>
               <span className="text-xs font-medium text-muted-foreground">
-                All fields are required
+                Fields marked * are required
               </span>
             </div>
 
@@ -266,7 +267,7 @@ export function ProfilePage() {
                 <div className="space-y-2">
                   <Label htmlFor="p-gender">Gender *</Label>
                   <Select
-                    value={profile.gender || "Male"}
+                    value={hasValue(profile.gender) ? profile.gender : ""}
                     onValueChange={(val) => setProfile({ ...profile, gender: val })}
                   >
                     <SelectTrigger id="p-gender" className="w-full">
@@ -312,7 +313,7 @@ export function ProfilePage() {
                         id="p-height"
                         value={profile.height || ""}
                         onChange={(e) => setProfile({ ...profile, height: e.target.value })}
-                        placeholder="175 cm"
+                        placeholder="e.g. 175 cm"
                       />
                     </div>
                     <div>
@@ -321,7 +322,7 @@ export function ProfilePage() {
                         id="p-weight"
                         value={profile.weight || ""}
                         onChange={(e) => setProfile({ ...profile, weight: e.target.value })}
-                        placeholder="70 kg"
+                        placeholder="e.g. 70 kg"
                       />
                     </div>
                   </div>
@@ -334,12 +335,12 @@ export function ProfilePage() {
                       <Heart className="size-3.5 text-red-500 fill-red-500" /> Blood Group *
                     </Label>
                     <span className="text-xs text-muted-foreground">
-                      Chosen: <strong className="text-primary font-bold">{profile.bloodGroup || "O+"}</strong>
+                      Chosen: <strong className="text-primary font-bold">{displayValue(profile.bloodGroup, "None yet")}</strong>
                     </span>
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {bloodGroups.map((bg) => {
+                    {BLOOD_GROUP_OPTIONS.map(({ value: bg, label }) => {
                       const isSelected = profile.bloodGroup === bg;
                       return (
                         <button
@@ -353,7 +354,7 @@ export function ProfilePage() {
                               : "bg-surface text-foreground border-border hover:border-red-400/50 hover:bg-red-50/10"
                           )}
                         >
-                          {bg}
+                          {label}
                         </button>
                       );
                     })}

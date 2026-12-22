@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
-import { db, UserAccount } from '../services/database';
+import { db, emptyHealthDetails, isAcceptedBloodGroup, UserAccount } from '../services/database';
 import { signAppToken } from '../services/token-verifier';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -40,6 +40,10 @@ export const register = async (req: Request, res: Response) => {
       }
     }
 
+    if (bloodGroup && !isAcceptedBloodGroup(bloodGroup)) {
+      return res.status(400).json({ error: 'Please choose a valid blood group.' });
+    }
+
     const existingUser = await db.findUserByEmail(email);
     if (existingUser) {
       return res.status(400).json({ error: 'User with this email already exists' });
@@ -48,24 +52,17 @@ export const register = async (req: Request, res: Response) => {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
 
+    const blankDetails = emptyHealthDetails();
     const newUser: UserAccount = {
+      ...blankDetails,
       id: `usr-${uuidv4().substring(0, 8)}`,
       name,
       email,
       passwordHash,
-      dob: dob || '1995-01-01',
-      gender: gender || 'Unspecified',
-      bloodGroup: bloodGroup || 'O+',
-      phone: phone || '+91 98000 00000',
-      height: '175 cm',
-      weight: '70 kg',
-      allergies: [],
-      conditions: [],
-      emergencyContact: {
-        name: 'Primary Contact',
-        relation: 'Family',
-        phone: '+91 98000 00001'
-      }
+      dob: dob || blankDetails.dob,
+      gender: gender || blankDetails.gender,
+      bloodGroup: bloodGroup || blankDetails.bloodGroup,
+      phone: phone || blankDetails.phone
     };
 
     await db.createUser(newUser);
